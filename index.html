@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>뭐 마실래?</title>
+<style>
+:root{--bg:#FFF8EF;--card:#fff;--ink:#2B2118;--sub:#7a6c5d;--line:#eadfce;--main:#E8743B;--main-d:#C85F2B;--soft:#FDE7D8;--ok:#3B8E5A;--warn:#C0392B}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:'Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',sans-serif;font-size:16px;line-height:1.5}
+a{color:inherit;text-decoration:none}
+h2{font-size:22px;margin:8px 0 12px}h3{font-size:16px;margin:0 0 10px}
+.demo{background:#FFE9A8;color:#6b4a00;text-align:center;font-size:13px;padding:5px 8px}
+.top{display:flex;align-items:center;gap:8px;padding:10px 14px;max-width:680px;margin:0 auto}
+.back{font-size:30px;line-height:1;padding:0 8px 4px 0}
+.logo{display:flex;align-items:center;gap:6px;font-size:19px}
+.logo svg{width:30px;height:30px}
+.wrap{max-width:680px;margin:0 auto;padding:4px 14px 60px;display:flex;flex-direction:column;gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+.muted{color:var(--sub)}small{color:var(--sub)}
+.hero{text-align:center;padding:14px 0 4px}.hero .ics{display:flex;justify-content:center;gap:10px}.hero svg{width:64px;height:64px}
+.hero h1{margin:6px 0 2px;font-size:30px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:8px 16px;border-radius:12px;border:1px solid var(--line);background:#fff;color:var(--ink);font:inherit;cursor:pointer;text-align:center}
+.btn:hover{border-color:var(--main)}
+.btn.primary{background:var(--main);border-color:var(--main);color:#fff;font-weight:700}
+.btn.primary:hover{background:var(--main-d)}
+.btn.big{width:100%;min-height:52px;font-size:17px}
+.btn.ghost{background:transparent}
+.btn.sm{min-height:34px;padding:4px 10px;font-size:14px}
+.btn.danger{color:var(--warn);border-color:#f0c4be}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+input,select,textarea{width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;font:inherit;background:#fff;color:var(--ink)}
+textarea{min-height:90px;resize:vertical}
+label{display:block;font-size:14px;color:var(--sub);margin:10px 0 4px}
+.row{display:flex;gap:8px;align-items:center}.row>input{flex:1}
+[hidden]{display:none!important}
+.rrow{display:flex;flex-direction:column;padding:10px 0;border-top:1px solid var(--line)}.rrow:first-of-type{border-top:0}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.chip{min-height:38px;padding:4px 14px;border-radius:19px;border:1px solid var(--line);background:#fff;font:inherit;cursor:pointer}
+.chip.on{background:var(--soft);border-color:var(--main);color:var(--main-d);font-weight:700}
+.chip.dash{border-style:dashed;color:var(--sub)}
+.sec{margin:6px 2px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.mcard{position:relative;background:#fff;border:1px solid var(--line);border-radius:14px;padding:10px 8px 8px;text-align:center;cursor:pointer;font:inherit;color:inherit;user-select:none}
+.mcard.on{border:2px solid var(--main);background:#FFFBF7}
+.mcard .ic svg{width:56px;height:56px}
+.mcard .mn{font-weight:700;margin-top:2px;word-break:keep-all}
+.mcard .mp{font-size:14px;color:var(--sub)}
+.mcard.add{border-style:dashed;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--sub);font-size:26px;min-height:130px}
+.mcard.add span{font-size:14px}
+.qty{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:6px}
+.qty button{width:36px;height:36px;border-radius:50%;border:1px solid var(--main);background:#fff;color:var(--main-d);font-size:20px;line-height:1;cursor:pointer}
+.qty b{min-width:20px;font-size:18px}
+.line,.trow,.prow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.line:first-of-type{border-top:0}
+.trow{cursor:pointer}.trow input{width:22px;min-height:22px;height:22px;flex:none}
+.trow span{flex:1}
+.trow.done span{text-decoration:line-through;color:var(--sub)}
+.prow{align-items:flex-start}.prow .pr{display:flex;align-items:center;gap:8px;white-space:nowrap}
+.prow small{display:block}
+.prow label{display:flex;align-items:center;gap:4px;margin:0;font-size:13px}.prow label input{width:18px;min-height:18px;height:18px}
+.x{border:0;background:transparent;font-size:22px;color:var(--sub);cursor:pointer;min-width:30px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.stat{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 12px}.stat small{display:block}.stat b{font-size:22px}
+.seg{display:flex;gap:6px}.seg button{flex:1;min-height:40px;border:1px solid var(--line);background:#fff;border-radius:10px;font:inherit;cursor:pointer}.seg button.on{background:var(--main);border-color:var(--main);color:#fff;font-weight:700}
+.roomhead h2{margin:0}.tags{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
+.tag{font-size:13px;background:var(--soft);color:var(--main-d);border-radius:8px;padding:2px 8px}.tag.warn{background:#fde2de;color:var(--warn)}
+.mrow{display:grid;grid-template-columns:1fr 100px 60px;gap:6px;margin-bottom:6px}
+.acts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.codebox{font-size:22px;letter-spacing:3px;font-weight:700}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#2B2118;color:#fff;padding:10px 18px;border-radius:22px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:50;max-width:90%}
+#toast.show{opacity:1}
+.ovl{position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;padding:16px;z-index:40}
+.ovl .box{background:#fff;border-radius:16px;padding:18px;width:100%;max-width:420px;max-height:90vh;overflow:auto}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast" role="status"></div>
+<div id="modal"></div>
+<script>
+// ───────── 설정 ─────────
+// Firebase 콘솔의 웹앱 설정(firebaseConfig)을 아래에 붙여 넣으면 여러 기기가 같은 방을 함께 봐요.
+// null 이면 '체험 모드'(이 기기 브라우저에만 저장)로 돌아가요.
+const FIREBASE_CONFIG = null;
+const ROOM_DAYS = 7;
+
+// ───────── 도구 ─────────
+const $=(s,r=document)=>r.querySelector(s);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const won=n=>(Number(n)||0).toLocaleString('ko-KR')+'원';
+const now=()=>Date.now();
+const rid=(n,al='abcdefghjkmnpqrstuvwxyz23456789')=>{const a=new Uint32Array(n);(window.crypto||{getRandomValues:x=>x.forEach((_,i)=>x[i]=Math.random()*4294967296)}).getRandomValues(a);return Array.from(a,v=>al[v%al.length]).join('')};
+const pin4=()=>rid(4,'0123456789');
+const ls={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const keyOf=n=>String(n).trim().replace(/[.$#\[\]\/|]/g,'_').slice(0,20);
+const md=ts=>{const d=new Date(ts);return (d.getMonth()+1)+'/'+d.getDate()};
+const hm=ts=>{const d=new Date(ts);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
+const safeUrl=u=>/^https?:\/\//i.test(String(u||'').trim())?String(u).trim():'';
+const clone=o=>JSON.parse(JSON.stringify(o));
+let toastT;
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('show'),2200)}
+function copyText(t){const ok=()=>toast('복사했어요');
+  if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(t).then(ok,()=>fb())}else fb();
+  function fb(){const a=document.createElement('textarea');a.value=t;a.style.position='fixed';a.style.opacity='0';document.body.appendChild(a);a.select();try{document.execCommand('copy');ok()}catch(e){toast('복사하지 못했어요')}a.remove()}}
+function openModal(html){const m=$('#modal');m.innerHTML='<div class="ovl"><div class="box">'+html+'</div></div>';m.querySelector('.ovl').addEventListener('mousedown',e=>{if(e.target.classList.contains('ovl'))closeModal()});return m}
+function closeModal(){$('#modal').innerHTML=''}
+
+// ───────── 음식 그림 세트(자체 제작) ─────────
+const IC={
+rice:'<path d="M8 24h32c0 10-7 16-16 16S8 34 8 24z" fill="#E8743B"/><path d="M11 24c0-8 6-13 13-13s13 5 13 13z" fill="#fff" stroke="#d9d4c7" stroke-width="1.5"/><circle cx="19" cy="18" r="1.3" fill="#8b7d63"/><circle cx="27" cy="16" r="1.3" fill="#8b7d63"/><circle cx="31" cy="21" r="1.3" fill="#8b7d63"/><rect x="18" y="40" width="12" height="3" rx="1.5" fill="#C85F2B"/>',
+soup:'<path d="M12 12c-2-3 2-4 0-7M24 12c-2-3 2-4 0-7M36 12c-2-3 2-4 0-7" stroke="#bbb" fill="none" stroke-width="2" stroke-linecap="round"/><path d="M7 20h34v10c0 7-6 12-17 12S7 37 7 30z" fill="#B8472A"/><rect x="4" y="17" width="40" height="5" rx="2.5" fill="#8f3520"/><ellipse cx="24" cy="19.5" rx="16" ry="2" fill="#E24B4A"/>',
+noodle:'<path d="M12 24c0-6 5-9 5-14M20 24c0-7 5-10 5-16M28 24c0-6 5-9 5-14" stroke="#F2C14E" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M7 24h34c0 10-7 17-17 17S7 34 7 24z" fill="#5B8DB8"/><path d="M32 6l12 12M36 4l10 10" stroke="#7a5230" stroke-width="2" stroke-linecap="round"/>',
+jjajang:'<path d="M7 24h34c0 10-7 17-17 17S7 34 7 24z" fill="#e9e4d8" stroke="#cfc8b6" stroke-width="1.5"/><ellipse cx="24" cy="22" rx="14" ry="8" fill="#2b2118"/><rect x="20" y="15" width="9" height="2.5" rx="1" fill="#6BAA3D"/><circle cx="17" cy="21" r="1.5" fill="#6b5a3f"/><circle cx="30" cy="24" r="1.5" fill="#6b5a3f"/>',
+jjamppong:'<path d="M7 24h34c0 10-7 17-17 17S7 34 7 24z" fill="#C4372A"/><ellipse cx="24" cy="23" rx="15" ry="6" fill="#E24B4A"/><circle cx="18" cy="21" r="2.5" fill="#F2C14E"/><circle cx="26" cy="23" r="2" fill="#6BAA3D"/><circle cx="31" cy="21" r="2.5" fill="#F7D6C6"/><path d="M34 8l8 8M38 6l6 6" stroke="#7a5230" stroke-width="2" stroke-linecap="round"/>',
+gimbap:'<circle cx="18" cy="27" r="13" fill="#1f2a24"/><circle cx="18" cy="27" r="10" fill="#fff"/><rect x="14" y="22" width="8" height="3" rx="1" fill="#F2C14E"/><rect x="14" y="26" width="8" height="3" rx="1" fill="#E24B4A"/><rect x="14" y="30" width="8" height="3" rx="1" fill="#6BAA3D"/><circle cx="37" cy="17" r="8" fill="#1f2a24"/><circle cx="37" cy="17" r="6" fill="#fff"/><circle cx="37" cy="17" r="2.5" fill="#E8743B"/>',
+tteok:'<ellipse cx="24" cy="33" rx="19" ry="9" fill="#fff" stroke="#ddd" stroke-width="1.5"/><rect x="8" y="20" width="20" height="8" rx="4" fill="#D8442E" transform="rotate(-12 18 24)"/><rect x="20" y="22" width="20" height="8" rx="4" fill="#E8603F" transform="rotate(10 30 26)"/><rect x="13" y="29" width="20" height="8" rx="4" fill="#C93A25"/><circle cx="24" cy="16" r="2" fill="#6BAA3D"/>',
+fried:'<path d="M9 30c0-10 8-16 18-14 8 2 12 8 10 16-2 6-10 8-18 6-6-1-10-3-10-8z" fill="#E3A33B"/><path d="M38 28c4-2 6-6 5-9" stroke="#C9822B" stroke-width="4" fill="none" stroke-linecap="round"/><path d="M16 26c3-3 8-4 12-3" stroke="#F3C77A" stroke-width="3" fill="none" stroke-linecap="round"/>',
+chicken:'<path d="M30 7c9 0 13 9 8 15s-12 6-16 2l-8 8a4 4 0 1 1-6-6l8-8C12 12 18 7 30 7z" fill="#D98A2B"/><circle cx="9" cy="35" r="3.5" fill="#fff"/><circle cx="14" cy="40" r="3.5" fill="#fff"/><path d="M26 12c3-1 7 0 8 3" stroke="#F3C77A" stroke-width="3" fill="none" stroke-linecap="round"/>',
+pizza:'<path d="M24 43L5 13c11-7 27-7 38 0z" fill="#F2C14E"/><path d="M5 13c11-7 27-7 38 0" stroke="#C9822B" stroke-width="5" fill="none" stroke-linecap="round"/><circle cx="19" cy="19" r="3.5" fill="#D8442E"/><circle cx="29" cy="21" r="3.5" fill="#D8442E"/><circle cx="24" cy="30" r="3.5" fill="#D8442E"/>',
+burger:'<path d="M8 22c0-10 8-14 16-14s16 4 16 14z" fill="#E0A04A"/><path d="M5 25h38l-4 3H9z" fill="#6BAA3D"/><rect x="8" y="28" width="32" height="6" rx="3" fill="#6b3a1f"/><path d="M8 36h32c0 5-4 6-8 6H16c-4 0-8-1-8-6z" fill="#E0A04A"/><circle cx="18" cy="15" r="1" fill="#F6EBD2"/><circle cx="26" cy="13" r="1" fill="#F6EBD2"/><circle cx="31" cy="17" r="1" fill="#F6EBD2"/>',
+cutlet:'<ellipse cx="24" cy="29" rx="20" ry="13" fill="#fff" stroke="#ddd" stroke-width="1.5"/><rect x="9" y="19" width="30" height="17" rx="8" fill="#C9822B" transform="rotate(-10 24 27)"/><path d="M13 25l22-3M13 29l22-3" stroke="#6b3a1f" stroke-width="3" stroke-linecap="round"/><circle cx="38" cy="14" r="4" fill="#6BAA3D"/>',
+meat:'<path d="M8 28c0-10 10-16 22-14 8 2 12 8 10 16-2 8-12 10-20 8-8-2-12-4-12-10z" fill="#B5503A"/><path d="M16 24c4-4 10-5 16-3M15 30c5 2 12 2 18-2" stroke="#F3C7B8" stroke-width="2.5" fill="none" stroke-linecap="round"/><circle cx="35" cy="17" r="4" fill="#fff" stroke="#ddd"/>',
+sushi:'<rect x="8" y="27" width="32" height="12" rx="6" fill="#fff" stroke="#ddd" stroke-width="1.5"/><path d="M7 29c0-9 8-13 17-13s17 4 17 13z" fill="#F08A5D"/><path d="M14 28l4-8M22 28l3-10M30 28l3-8" stroke="#FBD3BE" stroke-width="2" stroke-linecap="round"/><rect x="22" y="18" width="4" height="21" fill="#1f2a24"/>',
+salad:'<circle cx="15" cy="22" r="7" fill="#6BAA3D"/><circle cx="26" cy="18" r="8" fill="#8CC152"/><circle cx="35" cy="23" r="6" fill="#6BAA3D"/><circle cx="22" cy="24" r="3.5" fill="#E24B4A"/><circle cx="31" cy="20" r="2.5" fill="#F2C14E"/><path d="M6 26h36c0 9-7 15-18 15S6 35 6 26z" fill="#fff" stroke="#ddd" stroke-width="1.5"/>',
+sandwich:'<path d="M6 20c0-6 8-9 18-9s18 3 18 9z" fill="#E8C98A"/><rect x="5" y="20" width="38" height="4" rx="2" fill="#6BAA3D"/><rect x="6" y="24" width="36" height="4" fill="#E24B4A"/><rect x="6" y="28" width="36" height="4" fill="#F2C14E"/><path d="M6 32h36v4c0 4-4 6-8 6H14c-4 0-8-2-8-6z" fill="#E8C98A"/>',
+coffee:'<path d="M17 11c-2-3 2-4 0-7M26 11c-2-3 2-4 0-7" stroke="#bbb" fill="none" stroke-width="2" stroke-linecap="round"/><path d="M9 17h27v10c0 8-5 13-13.500 13S9 35 9 27z" fill="#fff" stroke="#9c8f7a" stroke-width="2"/><ellipse cx="22.500" cy="17" rx="13.500" ry="2.500" fill="#6b3a1f"/><path d="M36 20h3a4 4 0 0 1 0 8h-4" stroke="#9c8f7a" stroke-width="2.500" fill="none"/><ellipse cx="22" cy="43" rx="17" ry="2" fill="#e5ddcc"/>',
+tea:'<rect x="21" y="3" width="6" height="6" rx="1" fill="#E24B4A"/><path d="M24 9v6" stroke="#9c8f7a" stroke-width="1.500"/><path d="M11 14h26l-3 27H14z" fill="#B7D98A" stroke="#7da34c" stroke-width="1.500"/><path d="M12 22h24" stroke="#8CC152" stroke-width="3"/><ellipse cx="24" cy="14" rx="13" ry="2" fill="#d6ebb5"/>',
+juice:'<path d="M28 10L34 3" stroke="#E24B4A" stroke-width="3" stroke-linecap="round"/><rect x="10" y="9" width="28" height="5" rx="2" fill="#fff" stroke="#ddd"/><path d="M12 14h24l-3 28H15z" fill="#F5A04A"/><rect x="18" y="22" width="6" height="6" rx="1" fill="#fff" opacity=".7"/><rect x="25" y="28" width="6" height="6" rx="1" fill="#fff" opacity=".7"/>',
+dessert:'<path d="M6 36V22l36-8v22z" fill="#F7D6E0"/><path d="M6 22l36-8v6L6 28z" fill="#fff"/><circle cx="34" cy="12" r="4.500" fill="#E24B4A"/><rect x="6" y="34" width="36" height="6" rx="2" fill="#C9822B"/>',
+bread:'<path d="M5 31c0-10 8-17 19-17s19 7 19 17c0 4-4 6-8 6H13c-4 0-8-2-8-6z" fill="#D9963F"/><path d="M15 21l-3 9M24 19l-1 10M33 21l3 9" stroke="#F3C77A" stroke-width="3" stroke-linecap="round"/>',
+dumpling:'<path d="M5 33c0-12 8-19 19-19s19 7 19 19c0 3-3 5-6 5H11c-3 0-6-2-6-5z" fill="#F6EBD2" stroke="#d8c9a5" stroke-width="1.500"/><path d="M13 19l3 7M20 16l2 8M28 16l-2 8M35 19l-3 7" stroke="#d8c9a5" stroke-width="2" stroke-linecap="round"/>',
+dish:'<circle cx="26" cy="26" r="14" fill="#fff" stroke="#ddd" stroke-width="2"/><circle cx="26" cy="26" r="8" fill="#F6EBD2"/><path d="M5 9v12M8.500 9v12M12 9v12M8.500 21v18" stroke="#9c8f7a" stroke-width="2" stroke-linecap="round"/><path d="M44 9c-3 3-3 10 0 13v17" stroke="#9c8f7a" stroke-width="2" stroke-linecap="round" fill="none"/>'
+};
+const KW=[
+['coffee','커피 아메리카노 라떼 카푸치노 에스프레소 콜드브루 모카 마키아토'],
+['dessert','케이크 마카롱 아이스크림 빙수 쿠키 와플 푸딩 젤라또 디저트 도넛'],
+['juice','에이드 주스 스무디 콜라 사이다 음료 탄산 프라페 쉐이크 요거트'],
+['tea','녹차 홍차 허브티 밀크티'],
+['pizza','피자'],['burger','버거'],['sandwich','샌드위치 토스트 샌드'],['bread','빵 베이글 크루아상 바게트'],
+['chicken','치킨 닭 후라이드 윙 순살'],['cutlet','돈까스 돈가스 까스 가스 카츠 커틀릿'],
+['gimbap','김밥'],['sushi','초밥 스시 회 연어 사시미 롤'],
+['jjajang','짜장 짜파'],['jjamppong','짬뽕'],
+['dumpling','만두 딤섬'],['fried','튀김 탕수 핫도그 오징어 치즈스틱'],
+['salad','샐러드'],
+['noodle','면 국수 우동 라면 파스타 스파게티'],
+['soup','찌개 국 탕 전골 해장 스튜'],
+['tteok','떡볶이 떡 라볶이 순대'],
+['rice','밥 카레 덮밥 리조또 라이스 비빔'],
+['meat','고기 삼겹 갈비 제육 불고기 족발 보쌈 스테이크 수육 목살 햄 소시지']];
+function kindOf(name){const n=String(name||'').replace(/\s/g,'');
+  for(const [k,w] of KW){if(w.split(' ').some(x=>n.includes(x)))return k;if(k==='tea'&&/(티|차)$/.test(n))return 'tea'}
+  return 'dish'}
+const icon=k=>'<svg viewBox="0 0 48 48" aria-hidden="true">'+(IC[k]||IC.dish)+'</svg>';
+
+// ───────── 저장소(Firebase / 체험 모드) ─────────
+let DB;
+function makeLocalDB(){
+  const KEY='mwo_demo_db';const read=()=>ls.get(KEY,{})||{};const write=o=>ls.set(KEY,o);
+  const walk=(o,p)=>p.split('/').filter(Boolean).reduce((a,k)=>a==null?undefined:a[k],o);
+  const setAt=(root,path,val)=>{const ks=path.split('/').filter(Boolean);let o=root;for(let i=0;i<ks.length-1;i++){if(typeof o[ks[i]]!=='object'||o[ks[i]]===null)o[ks[i]]={};o=o[ks[i]]}
+    if(val===null||val===undefined)delete o[ks[ks.length-1]];else o[ks[ks.length-1]]=val;return root};
+  const ls_=new Set();
+  const fire=()=>ls_.forEach(l=>{const v=walk(read(),l.path);const s=JSON.stringify(v===undefined?null:v);if(s!==l.last){l.last=s;l.cb(JSON.parse(s))}});
+  window.addEventListener('storage',e=>{if(e.key===KEY)fire()});
+  const cp=v=>v===undefined||v===null?null:JSON.parse(JSON.stringify(v));
+  return{demo:true,
+    async get(p){const v=walk(read(),p);return v===undefined?null:cp(v)},
+    async set(p,v){const r=read();setAt(r,p,cp(v));write(r);fire()},
+    async update(p,o){const r=read();for(const k in o)setAt(r,p+'/'+k,cp(o[k]));write(r);fire()},
+    async remove(p){const r=read();setAt(r,p,null);write(r);fire()},
+    on(p,cb){const l={path:p,cb,last:undefined};ls_.add(l);Promise.resolve().then(()=>{if(!ls_.has(l))return;const v=walk(read(),p);l.last=JSON.stringify(v===undefined?null:v);cb(JSON.parse(l.last))});return()=>ls_.delete(l)}}}
+async function makeFirebaseDB(cfg){
+  const load=src=>new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=rej;document.head.appendChild(s)});
+  const v='10.12.2';
+  await load('https://www.gstatic.com/firebasejs/'+v+'/firebase-app-compat.js');
+  await load('https://www.gstatic.com/firebasejs/'+v+'/firebase-database-compat.js');
+  firebase.initializeApp(cfg);const db=firebase.database();
+  return{demo:false,
+    async get(p){return (await db.ref(p).get()).val()},
+    set:(p,v)=>db.ref(p).set(v===undefined?null:v),
+    update:(p,o)=>db.ref(p).update(o),
+    remove:p=>db.ref(p).remove(),
+    on(p,cb){const r=db.ref(p);const h=r.on('value',s=>cb(s.val()));return()=>r.off('value',h)}}}
+async function sweepExpired(){
+  const idx=(await DB.get('roomIndex'))||{};
+  for(const [c,exp] of Object.entries(idx)){if(Number(exp)<now()){await DB.remove('rooms/'+c);await DB.remove('roomIndex/'+c)}}
+  ls.set('mwo_recent',(ls.get('mwo_recent',[])||[]).filter(r=>r.expiresAt>now()))}
+
+// ───────── 공통 ─────────
+const menusOf=s=>Object.entries((s&&s.menus)||{}).map(([id,m])=>({id,name:m.name,price:Number(m.price)||0,t:m.t||0})).sort((a,b)=>a.t-b.t||a.name.localeCompare(b.name,'ko'));
+const isClosed=r=>!!(r.closed||(r.deadline&&now()>r.deadline));
+function parseMenus(text){text=String(text||'').trim();if(!text)return{menus:[]};
+  if(/^[\[{]/.test(text)){try{const j=JSON.parse(text);const arr=Array.isArray(j)?j:(j.menus||[]);
+    return{name:j.name,link:j.link,menus:arr.map(m=>({name:String(m.name||'').trim().slice(0,30),price:Number(String(m.price).replace(/[^\d]/g,''))||0})).filter(m=>m.name)}}catch(e){}}
+  const menus=[];text.split(/\r?\n/).forEach(line=>{line=line.trim();if(!line)return;const m=line.match(/^(.*?)[\s,:\t·]*(\d[\d,]*)\s*원?\s*$/);if(m&&m[1].trim())menus.push({name:m[1].trim().slice(0,30),price:Number(m[2].replace(/,/g,''))})});
+  return{menus}}
+const parseRoster=t=>[...new Set(String(t||'').split(/[\n,]+/).map(s=>s.trim().slice(0,12)).filter(Boolean))].slice(0,60);
+function shell(html,opts={}){
+  $('#app').innerHTML=(DB&&DB.demo?'<div class="demo">체험 모드 · 이 기기 브라우저에만 저장돼요 (Firebase 연결 전)</div>':'')
+   +'<header class="top">'+(opts.back?'<a class="back" href="'+opts.back+'" aria-label="뒤로">‹</a>':'')+'<a class="logo" href="#/">'+icon('coffee')+'<b>뭐 마실래?</b>'+icon('rice')+'</a></header><main class="wrap">'+html+'</main>';
+  window.scrollTo(0,0)}
+
+// ───────── 라우터 ─────────
+let cleanup=[],navTok=0;
+function route(){cleanup.forEach(f=>{try{f()}catch(e){}});cleanup=[];navTok++;closeModal();
+  const [a,b]=location.hash.replace(/^#\/?/,'').split('/');
+  if(a==='new')return viewNew();if(a==='shops')return viewShops();if(a==='shop')return viewShop(b);if(a==='r')return viewRoom(b);viewHome()}
+window.addEventListener('hashchange',route);
+
+// ───────── 홈 ─────────
+function viewHome(){
+  const rec=(ls.get('mwo_recent',[])||[]).filter(r=>r.expiresAt>now());
+  shell('<section class="hero"><div class="ics">'+icon('coffee')+icon('rice')+'</div><h1>뭐 마실래?</h1><p class="muted">우리 학교 단체 주문 · 이름 넣고 메뉴만 고르면 끝!</p></section>'
+   +'<a class="btn primary big" href="#/new">주문방 만들기</a>'
+   +'<div class="card"><h3>방에 들어가기</h3><div class="row"><input id="jc" maxlength="6" placeholder="방 코드 6자리" autocapitalize="off" autocomplete="off"><button class="btn" id="jb">입장</button></div></div>'
+   +(rec.length?'<div class="card"><h3>최근 방</h3>'+rec.map(r=>'<a class="rrow" href="#/r/'+esc(r.code)+'"><span>'+esc(r.title)+'</span><small>'+esc(r.shopName)+' · '+(r.host?'내가 연 방':'참여한 방')+' · '+md(r.expiresAt)+'까지</small></a>').join('')+'</div>':'')
+   +'<a class="btn ghost" href="#/shops">단골 가게 관리</a>');
+  const go=()=>{const c=$('#jc').value.trim().toLowerCase();if(c.length<4){toast('방 코드를 확인해 주세요');return}location.hash='#/r/'+c};
+  $('#jb').onclick=go;$('#jc').onkeydown=e=>{if(e.key==='Enter')go()}}
+
+// ───────── 가게 목록 / 편집 ─────────
+async function viewShops(){
+  const t=navTok;shell('<p class="muted">불러오는 중…</p>',{back:'#/'});
+  const shops=(await DB.get('shops'))||{};if(t!==navTok)return;
+  const arr=Object.entries(shops).map(([id,s])=>({id,...s})).sort((a,b)=>(a.name||'').localeCompare(b.name||'','ko'));
+  shell('<h2>단골 가게</h2>'+(arr.length?arr.map(s=>'<a class="card rrow" href="#/shop/'+s.id+'"><b>'+esc(s.name)+'</b><small>메뉴 '+Object.keys(s.menus||{}).length+'개</small></a>').join(''):'<div class="card muted">아직 가게가 없어요. 아래에서 등록해 주세요.</div>')+'<a class="btn primary" href="#/shop/new">+ 새 가게 등록</a>',{back:'#/'})}
+
+async function viewShop(id){
+  const t=navTok;const isNew=id==='new';
+  let shop=isNew?{name:'',link:'',menus:{}}:await DB.get('shops/'+id);if(t!==navTok)return;
+  if(!shop){shell('<div class="card">없는 가게예요.</div>',{back:'#/shops'});return}
+  draw();
+  function draw(){
+    const ms=menusOf(shop);
+    shell('<h2>'+(isNew?'새 가게 등록':'가게 정보')+'</h2><div class="card"><label for="sn">가게 이름</label><input id="sn" maxlength="40" value="'+esc(shop.name)+'" placeholder="예: 맛나분식">'
+     +'<label for="sl">배달앱 링크 (배민·요기요 공유 링크, 없어도 돼요)</label><input id="sl" value="'+esc(shop.link||'')+'" placeholder="https://..."><div style="margin-top:12px"><button class="btn primary" id="ss">'+(isNew?'등록하기':'저장')+'</button></div></div>'
+     +(isNew?'<p class="muted">가게를 등록한 뒤에 메뉴를 넣을 수 있어요.</p>':
+      '<div class="card"><h3>메뉴 ('+ms.length+')</h3><div id="ml">'+ms.map(m=>'<div class="mrow" data-mid="'+m.id+'"><input class="mn" maxlength="30" value="'+esc(m.name)+'" aria-label="메뉴 이름"><input class="mp" type="number" inputmode="numeric" value="'+m.price+'" aria-label="가격"><button class="btn sm danger" data-del>삭제</button></div>').join('')+'</div>'
+      +'<div class="mrow"><input id="an" maxlength="30" placeholder="새 메뉴 이름"><input id="ap" type="number" inputmode="numeric" placeholder="가격"><button class="btn sm" id="aa">추가</button></div></div>'
+      +'<div class="card"><h3>메뉴 한꺼번에 넣기</h3><p class="muted" style="margin:0 0 6px;font-size:14px">한 줄에 하나씩 "메뉴이름 가격"으로 붙여 넣거나, Claude가 만들어 준 JSON을 그대로 붙여 넣어요.</p><textarea id="bt" placeholder="김치찌개 9000&#10;제육덮밥 9500"></textarea><div style="margin-top:8px"><button class="btn" id="bb">넣기</button></div></div>'
+      +'<button class="btn danger" id="ds">이 가게 삭제</button>'),{back:'#/shops'});
+    $('#ss').onclick=async()=>{const name=$('#sn').value.trim();if(!name){toast('가게 이름을 써 주세요');return}
+      const link=$('#sl').value.trim();if(link&&!safeUrl(link)){toast('링크는 https:// 로 시작해야 해요');return}
+      const sid=isNew?rid(8):id;await DB.update('shops/'+sid,{name,link,updatedAt:now()});toast('저장했어요');
+      if(isNew)location.hash='#/shop/'+sid;else{shop.name=name;shop.link=link}};
+    if(isNew)return;
+    const reload=async()=>{shop=await DB.get('shops/'+id)||shop;draw()};
+    $('#ml').addEventListener('change',async e=>{const row=e.target.closest('[data-mid]');if(!row)return;const name=row.querySelector('.mn').value.trim();if(!name){toast('이름을 비울 수 없어요');return}
+      await DB.update('shops/'+id+'/menus/'+row.dataset.mid,{name,price:Math.max(0,Number(row.querySelector('.mp').value)||0)});toast('고쳤어요')});
+    $('#ml').addEventListener('click',async e=>{if(!e.target.closest('[data-del]'))return;const row=e.target.closest('[data-mid]');if(!confirm('이 메뉴를 지울까요?'))return;await DB.remove('shops/'+id+'/menus/'+row.dataset.mid);reload()});
+    $('#aa').onclick=async()=>{const name=$('#an').value.trim();if(!name){toast('메뉴 이름을 써 주세요');return}
+      await DB.set('shops/'+id+'/menus/'+rid(6),{name,price:Math.max(0,Number($('#ap').value)||0),t:now()});reload()};
+    $('#bb').onclick=async()=>{const r=parseMenus($('#bt').value);if(!r.menus.length){toast('읽을 수 있는 메뉴가 없어요. "이름 가격" 형식인지 봐 주세요');return}
+      const have=new Set(menusOf(shop).map(m=>m.name.toLowerCase()));const up={};let n=0;
+      r.menus.forEach((m,i)=>{if(have.has(m.name.toLowerCase()))return;have.add(m.name.toLowerCase());up['menus/'+rid(6)]={name:m.name,price:m.price,t:now()+i};n++});
+      if(!shop.name&&r.name)up.name=r.name;if(!shop.link&&safeUrl(r.link))up.link=r.link;
+      if(!n){toast('이미 있는 메뉴예요');return}await DB.update('shops/'+id,up);toast(n+'개 넣었어요');reload()};
+    $('#ds').onclick=async()=>{if(!confirm('가게와 메뉴를 모두 지울까요? (이미 열린 방은 그대로 남아요)'))return;await DB.remove('shops/'+id);location.hash='#/shops'}}}
+
+// ───────── 방 만들기 ─────────
+async function viewNew(){
+  const t=navTok;shell('<p class="muted">불러오는 중…</p>',{back:'#/'});
+  const shops=(await DB.get('shops'))||{};if(t!==navTok)return;
+  const arr=Object.entries(shops).map(([id,s])=>({id,...s})).sort((a,b)=>(a.name||'').localeCompare(b.name||'','ko'));
+  const lastRoster=ls.get('mwo_roster','');
+  shell('<h2>주문방 만들기</h2><div class="card"><label for="sh">가게</label><select id="sh">'+arr.map(s=>'<option value="'+s.id+'">'+esc(s.name)+'</option>').join('')+'<option value="__new">+ 새 가게 등록하기</option></select>'
+   +'<div id="ns" '+(arr.length?'hidden':'')+'><label for="nn">가게 이름</label><input id="nn" maxlength="40" placeholder="예: 맛나분식"><label for="nl">배달앱 링크 (선택)</label><input id="nl" placeholder="https://..."></div>'
+   +'<label for="ti">방 제목</label><input id="ti" maxlength="30" value="'+md(now())+' 점심 주문">'
+   +'<label for="dl">주문 마감 시각 (선택)</label><input id="dl" type="time">'
+   +'<label for="pn">방 비밀번호 (숫자 4자리)</label><input id="pn" maxlength="4" inputmode="numeric" value="'+pin4()+'">'
+   +'<label for="ro">참여자 명단 (선택 · 쉼표나 줄바꿈으로 구분)</label><textarea id="ro" placeholder="김선생, 박선생, 이선생">'+esc(lastRoster)+'</textarea><small>명단이 있으면 이름을 눌러 고르고, "아직 안 한 사람"도 보여요.</small></div>'
+   +'<button class="btn primary big" id="mk">방 열기</button>',{back:'#/'});
+  const sel=$('#sh');if(!arr.length)sel.value='__new';
+  sel.onchange=()=>{$('#ns').hidden=sel.value!=='__new'};if(sel.value==='__new')$('#ns').hidden=false;
+  $('#mk').onclick=async()=>{
+    let shopId=sel.value,shopName='',shopLink='';
+    if(shopId==='__new'){shopName=$('#nn').value.trim();shopLink=$('#nl').value.trim();if(!shopName){toast('가게 이름을 써 주세요');return}
+      if(shopLink&&!safeUrl(shopLink)){toast('링크는 https:// 로 시작해야 해요');return}}
+    else{const s=shops[shopId];shopName=s.name;shopLink=s.link||''}
+    const pin=$('#pn').value.trim();if(!/^\d{4}$/.test(pin)){toast('비밀번호는 숫자 4자리예요');return}
+    const title=$('#ti').value.trim()||'단체 주문';
+    let deadline=null;const dv=$('#dl').value;if(dv){const d=new Date();const [h,m]=dv.split(':');d.setHours(+h,+m,0,0);if(d.getTime()<now())d.setDate(d.getDate()+1);deadline=d.getTime()}
+    const roster=parseRoster($('#ro').value);
+    $('#mk').disabled=true;
+    try{
+      if(shopId==='__new'){shopId=rid(8);await DB.set('shops/'+shopId,{name:shopName,link:shopLink,updatedAt:now()})}
+      let code='';for(let i=0;i<6;i++){const c=rid(6);if(!(await DB.get('rooms/'+c))){code=c;break}}
+      if(!code){toast('잠시 뒤 다시 해 주세요');$('#mk').disabled=false;return}
+      const room={title,shopId,shopName,shopLink,createdAt:now(),expiresAt:now()+ROOM_DAYS*86400000,deadline,pin,hostPin:pin4(),closed:false,roster};
+      await DB.set('rooms/'+code,room);await DB.set('roomIndex/'+code,room.expiresAt);
+      ls.set('mwo_host_'+code,true);ls.set('mwo_pin_'+code,pin);ls.set('mwo_roster',$('#ro').value);
+      location.hash='#/r/'+code;
+    }catch(e){toast('방을 만들지 못했어요: '+(e&&e.message||e));$('#mk').disabled=false}}}
+
+// ───────── 방 입장 ─────────
+async function viewRoom(code){
+  const t=navTok;code=String(code||'').toLowerCase();shell('<p class="muted">불러오는 중…</p>',{back:'#/'});
+  const room=await DB.get('rooms/'+code);if(t!==navTok)return;
+  if(!room||room.expiresAt<now()){shell('<div class="card"><h3>방을 찾을 수 없어요</h3><p class="muted">코드가 틀렸거나, 일주일이 지나 자동으로 지워졌어요.</p></div><a class="btn" href="#/">처음으로</a>',{back:'#/'});return}
+  if(ls.get('mwo_pin_'+code,'')===room.pin||ls.get('mwo_host_'+code,false)){enterRoom(code,room);return}
+  shell('<div class="card"><h3>'+esc(room.title)+'</h3><p class="muted" style="margin:0 0 8px">'+esc(room.shopName)+'</p><label for="pi">방 비밀번호 (수합자 코드를 넣으면 수합자로 들어가요)</label><input id="pi" maxlength="4" inputmode="numeric" autocomplete="off"><div style="margin-top:12px"><button class="btn primary big" id="pg">입장</button></div></div>',{back:'#/'});
+  const go=()=>{const v=$('#pi').value.trim();
+    if(v===room.pin){ls.set('mwo_pin_'+code,room.pin);enterRoom(code,room)}
+    else if(v&&v===room.hostPin){ls.set('mwo_pin_'+code,room.pin);ls.set('mwo_host_'+code,true);enterRoom(code,room)}
+    else toast('비밀번호가 맞지 않아요')};
+  $('#pg').onclick=go;$('#pi').onkeydown=e=>{if(e.key==='Enter')go()}}
+
+function enterRoom(code,room0){
+  let room=room0,shop=null,me=ls.get('mwo_myname',''),cart={},note='',typing=false,sig='';
+  const isHost=()=>!!ls.get('mwo_host_'+code,false);
+  let mode=isHost()?'host':'order';
+  const rec=ls.get('mwo_recent',[])||[];if(!rec.some(r=>r.code===code)){rec.unshift({code,title:room.title,shopName:room.shopName,expiresAt:room.expiresAt,host:isHost()});ls.set('mwo_recent',rec.slice(0,10))}
+  shell('<div class="roomhead card" id="rh"></div>'+(isHost()?'<div class="seg" id="seg"><button data-m="host">수합 보기</button><button data-m="order">주문하기</button></div>':'')+'<div id="pane"></div>',{back:'#/'});
+  const pane=$('#pane');
+  const url=()=>location.href.split('#')[0]+'#/r/'+code;
+  const mySig=()=>(isClosed(room)?'c':'o')+'|'+(room.orders&&room.orders[keyOf(me)]?'y':'n');
+
+  function leftText(){if(room.closed)return'마감됨';if(!room.deadline)return'';const l=room.deadline-now();if(l<=0)return'마감됨';const m=Math.ceil(l/60000);return hm(room.deadline)+' 마감 · '+(m>=60?Math.floor(m/60)+'시간 ':'')+(m%60?m%60+'분 ':'')+'남음'}
+  function renderHead(){
+    const link=safeUrl(room.shopLink);const closed=isClosed(room);
+    $('#rh').innerHTML='<h2>'+esc(room.title)+'</h2><div class="tags"><span class="tag">'+esc(room.shopName)+'</span>'+(closed?'<span class="tag warn">마감됨</span>':(leftText()?'<span class="tag">'+leftText()+'</span>':''))+'<span class="tag">'+md(room.expiresAt)+'에 자동 삭제</span></div>'
+     +'<a class="btn'+(link?' primary':'')+' big" target="_blank" rel="noopener noreferrer" href="'+(link?esc(link):'https://search.naver.com/search.naver?query='+encodeURIComponent(room.shopName+' 메뉴'))+'">'+(link?'실제 메뉴판 보러 가기 ↗':'네이버에서 메뉴 찾기 ↗')+'</a>'}
+  const tick=setInterval(()=>{if($('#rh'))renderHead();if(mySig()!==sig&&mode==='order'){sig=mySig();renderMenuSec();renderCartSec()}},30000);cleanup.push(()=>clearInterval(tick));
+
+  // ── 주문자 화면 ──
+  function buildOrder(){
+    pane.innerHTML='<div class="card" id="nameSec"></div><div id="menuSec"></div><div class="card" id="cartSec"></div>';
+    const name=ls.get('mwo_myname','');if(name)selectName(name,true);else{renderNameSec();renderMenuSec();renderCartSec()}
+    $('#nameSec').addEventListener('click',e=>{
+      const c=e.target.closest('[data-n]');if(c){selectName(c.dataset.n);return}
+      if(e.target.closest('[data-type]')){typing=true;renderNameSec();const i=$('#nm');if(i)i.focus();return}
+      if(e.target.closest('#nmok')){const v=($('#nm').value||'').trim();if(!v){toast('이름을 써 주세요');return}typing=false;selectName(v)}});
+    $('#nameSec').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='nm')$('#nmok').click()});
+    $('#menuSec').addEventListener('click',e=>{
+      if(e.target.closest('[data-add]')){addMenuDialog();return}
+      const c=e.target.closest('[data-mid]');if(!c)return;const b=e.target.closest('[data-d]');setQty(c.dataset.mid,b?Number(b.dataset.d):1)});
+    $('#menuSec').addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('[data-mid]')){e.preventDefault();setQty(e.target.dataset.mid,1)}});
+    $('#cartSec').addEventListener('click',e=>{if(e.target.closest('#submit'))submitOrder();if(e.target.closest('#cancel'))cancelOrder()});
+    $('#cartSec').addEventListener('input',e=>{if(e.target.id==='note')note=e.target.value});
+  }
+  function selectName(n,quiet){me=n.trim().slice(0,12);ls.set('mwo_myname',me);typing=false;
+    const o=(room.orders||{})[keyOf(me)];cart=o?clone(o.items||{}):{};note=o&&o.note||'';sig=mySig();
+    renderNameSec();renderMenuSec();renderCartSec()}
+  function renderNameSec(){const el=$('#nameSec');if(!el)return;const roster=room.roster||[];let h='<h3>내 이름</h3>';
+    if(roster.length){const names=[...roster];if(me&&!roster.includes(me))names.push(me);
+      h+='<div class="chips">'+names.map(n=>'<button class="chip'+(n===me?' on':'')+'" data-n="'+esc(n)+'">'+esc(n)+((room.orders||{})[keyOf(n)]?' ✓':'')+'</button>').join('')+'<button class="chip dash" data-type>직접 입력</button></div>'}
+    if(!roster.length||typing)h+='<div class="row"><input id="nm" maxlength="12" placeholder="이름을 쓰세요" value="'+esc(roster.includes(me)?'':me)+'" autocomplete="off"><button class="btn" id="nmok">확인</button></div>';
+    if(me&&!(!roster.length&&typing))h+=(roster.length?'':'<p class="muted" style="margin:8px 0 0">'+esc(me)+' 님으로 주문해요</p>');
+    el.innerHTML=h}
+  function setQty(mid,d){const m=((shop&&shop.menus)||{})[mid];if(!m)return;
+    if(!me){toast('먼저 이름을 골라 주세요');const n=$('#nameSec');if(n&&n.scrollIntoView)n.scrollIntoView({behavior:'smooth'});return}
+    if(isClosed(room)){toast('주문이 마감됐어요');return}
+    const c=cart[mid]||{n:m.name,p:Number(m.price)||0,q:0};c.q=Math.max(0,Math.min(20,c.q+d));
+    if(c.q===0)delete cart[mid];else cart[mid]=c;renderMenuSec();renderCartSec()}
+  function renderMenuSec(){const el=$('#menuSec');if(!el)return;
+    if(!shop){el.innerHTML='<div class="card muted">메뉴를 불러오는 중…</div>';return}
+    const list=menusOf(shop),closed=isClosed(room);
+    el.innerHTML='<h3 class="sec">메뉴 고르기</h3><div class="grid">'+list.map(m=>{const q=(cart[m.id]||{}).q||0;
+      return'<div class="mcard'+(q?' on':'')+'" data-mid="'+m.id+'" role="button" tabindex="0" aria-label="'+esc(m.name)+' '+won(m.price)+'"><div class="ic">'+icon(kindOf(m.name))+'</div><div class="mn">'+esc(m.name)+'</div><div class="mp">'+won(m.price)+'</div>'
+       +(q?'<div class="qty"><button data-d="-1" aria-label="하나 빼기">−</button><b>'+q+'</b><button data-d="1" aria-label="하나 더">+</button></div>':'')+'</div>'}).join('')
+      +(closed?'':'<button class="mcard add" data-add>＋<span>메뉴 추가하기</span></button>')+'</div>'}
+  function renderCartSec(){const el=$('#cartSec');if(!el)return;const items=Object.entries(cart),closed=isClosed(room);
+    const total=items.reduce((s,[,i])=>s+i.p*i.q,0);const existing=!!(room.orders&&room.orders[keyOf(me)]);
+    el.innerHTML='<h3>내 주문'+(me?' · '+esc(me):'')+'</h3>'+(items.length?items.map(([id,i])=>'<div class="line"><span>'+esc(i.n)+' × '+i.q+'</span><b>'+won(i.p*i.q)+'</b></div>').join(''):'<p class="muted" style="margin:0 0 8px">메뉴 카드를 눌러 담아 보세요</p>')
+     +'<input id="note" maxlength="60" placeholder="요청사항 (예: 맵기 순한맛)" value="'+esc(note)+'" '+(closed?'disabled':'')+' style="margin-top:8px">'
+     +'<button class="btn primary big" id="submit" style="margin-top:10px" '+(closed?'disabled':'')+'>'+(closed?'주문이 마감됐어요':(existing?'주문 수정하기':'주문하기'))+(total&&!closed?' · '+won(total):'')+'</button>'
+     +(existing&&!closed?'<div style="margin-top:8px"><button class="btn ghost sm" id="cancel">내 주문 취소</button></div>':'')}
+  async function submitOrder(){
+    if(!me){toast('먼저 이름을 골라 주세요');return}if(isClosed(room)){toast('주문이 마감됐어요');return}
+    const items={};Object.entries(cart).forEach(([k,v])=>{if(v.q>0)items[k]={n:v.n,p:v.p,q:v.q}});
+    if(!Object.keys(items).length){toast('메뉴를 먼저 골라 주세요');return}
+    const total=Object.values(items).reduce((s,i)=>s+i.p*i.q,0);const k=keyOf(me);const prev=(room.orders||{})[k];
+    try{await DB.set('rooms/'+code+'/orders/'+k,{name:me,items,note:note.trim().slice(0,60),total,paid:!!(prev&&prev.paid),at:now()});toast('주문했어요!')}catch(e){toast('주문을 저장하지 못했어요')}}
+  async function cancelOrder(){if(!confirm('내 주문을 취소할까요?'))return;await DB.remove('rooms/'+code+'/orders/'+keyOf(me));cart={};note='';toast('취소했어요')}
+  function addMenuDialog(){
+    openModal('<h3>메뉴 추가</h3><p class="muted" style="margin:0 0 4px;font-size:14px">메뉴판에서 본 그대로 적어 주세요. 다음 사람은 눌러서 고르기만 해요.</p><label for="mnm">메뉴 이름</label><input id="mnm" maxlength="30"><label for="mpr">가격(원)</label><input id="mpr" type="number" inputmode="numeric"><div class="acts" style="margin-top:14px"><button class="btn" id="mc">취소</button><button class="btn primary" id="mo">추가</button></div>');
+    $('#mc').onclick=closeModal;
+    $('#mo').onclick=async()=>{const name=$('#mnm').value.trim();const price=Number($('#mpr').value);if(!name){toast('이름을 써 주세요');return}if(!(price>=0)||$('#mpr').value===''){toast('가격을 써 주세요');return}
+      const dup=menusOf(shop).find(m=>m.name.toLowerCase()===name.toLowerCase());if(dup){closeModal();toast('이미 있는 메뉴예요');return}
+      const mid=rid(6);await DB.set('shops/'+room.shopId+'/menus/'+mid,{name,price,t:now()});closeModal();
+      shop=shop||{menus:{}};shop.menus=shop.menus||{};shop.menus[mid]={name,price,t:now()};
+      if(me)setQty(mid,1);else{renderMenuSec();toast('추가했어요')}}}
+
+  // ── 수합자 화면 ──
+  function agg(){const orders=Object.entries(room.orders||{}).map(([k,o])=>({k,...o})).sort((a,b)=>(a.at||0)-(b.at||0));
+    const tot={};let sum=0;orders.forEach(o=>Object.entries(o.items||{}).forEach(([mid,it])=>{const key=mid+'|'+it.p;(tot[key]=tot[key]||{n:it.n,p:it.p,q:0}).q+=it.q;sum+=it.p*it.q}));
+    return{orders,tot,sum}}
+  function menuText(){const{orders,tot,sum}=agg();return'[뭐 마실래?] '+room.shopName+' '+md(now())+'\n'+Object.values(tot).sort((a,b)=>a.n.localeCompare(b.n,'ko')).map(t=>'- '+t.n+' '+t.q+'개 ('+won(t.p)+')').join('\n')+'\n합계 '+won(sum)+' · '+orders.length+'명'}
+  function personText(){const{orders,sum}=agg();return'[정산] '+room.title+'\n'+orders.map(o=>o.name+' '+won(o.total)+(o.paid?' ✓':'')).join('\n')+'\n합계 '+won(sum)}
+  function inviteText(){return'[뭐 마실래?] '+room.title+'\n가게: '+room.shopName+'\n'+url()+'\n방 비밀번호: '+room.pin+(room.deadline?'\n마감: '+hm(room.deadline):'')}
+  function renderHost(){
+    const{orders,tot,sum}=agg();const roster=room.roster||[];const done=new Set(orders.map(o=>keyOf(o.name)));const missing=roster.filter(n=>!done.has(keyOf(n)));
+    const list=Object.entries(tot).sort((a,b)=>a[1].n.localeCompare(b[1].n,'ko'));const paidN=orders.filter(o=>o.paid).length;const closed=isClosed(room);
+    pane.innerHTML='<div class="stats"><div class="stat"><small>주문 인원</small><b>'+orders.length+(roster.length?' / '+roster.length:'')+'명</b></div><div class="stat"><small>총액</small><b>'+won(sum)+'</b></div></div>'
+     +'<div class="card"><h3>메뉴별 합계 <small>(배달앱에 담으며 체크)</small></h3>'+(list.length?list.map(([key,t])=>'<label class="trow'+(room.checks&&room.checks[key]?' done':'')+'" style="margin:0;color:inherit;font-size:16px"><input type="checkbox" data-chk="'+esc(key)+'" '+(room.checks&&room.checks[key]?'checked':'')+'><span>'+esc(t.n)+' <small>'+won(t.p)+'</small></span><b>'+t.q+'개</b></label>').join(''):'<p class="muted" style="margin:0">아직 주문이 없어요</p>')+'</div>'
+     +'<div class="card"><h3>사람별 <small>(송금 확인 '+paidN+'/'+orders.length+')</small></h3>'+(orders.length?orders.map(o=>'<div class="prow"><div><b>'+esc(o.name)+'</b><small>'+Object.values(o.items||{}).map(i=>esc(i.n)+' '+i.q).join(', ')+'</small>'+(o.note?'<small>요청: '+esc(o.note)+'</small>':'')+'</div><div class="pr"><b>'+won(o.total)+'</b><label><input type="checkbox" data-paid="'+esc(o.k)+'" '+(o.paid?'checked':'')+'>송금</label><button class="x" data-delo="'+esc(o.k)+'" aria-label="'+esc(o.name)+' 주문 삭제">×</button></div></div>').join(''):'<p class="muted" style="margin:0">아직 주문이 없어요</p>')+'</div>'
+     +(roster.length?'<div class="card"><h3>아직 안 한 사람 ('+missing.length+')</h3><p style="margin:0">'+(missing.length?esc(missing.join(', ')):'모두 주문했어요 🎉')+'</p></div>':'')
+     +'<div class="acts"><button class="btn" data-act="cm">메뉴별 복사</button><button class="btn" data-act="cp">정산표 복사</button></div>'
+     +'<button class="btn primary big" data-act="close">'+(closed?'다시 열기':'주문 마감하기')+'</button>'
+     +'<div class="card"><h3>초대</h3><p class="muted" style="margin:0 0 6px;font-size:14px">방 코드 · 비밀번호 · 수합자 코드</p><div class="codebox">'+esc(code)+' · '+esc(room.pin)+' · <span style="color:var(--main-d)">'+esc(room.hostPin||'')+'</span></div><div style="margin-top:10px"><button class="btn primary" data-act="ci">초대 문구 복사</button></div><small>단톡방이나 쿨메신저에 붙여 넣으세요. 수합자 코드는 다른 기기에서 수합자로 들어올 때만 써요.</small></div>'
+     +'<div class="acts"><button class="btn" data-act="roster">명단 수정</button><a class="btn" href="#/shop/'+esc(room.shopId)+'">메뉴판 관리</a></div>'
+     +'<button class="btn danger" data-act="delroom">이 방 지우기</button>'}
+  function hostEvents(){
+    pane.addEventListener('click',async e=>{const b=e.target.closest('[data-act]');
+      const dl=e.target.closest('[data-delo]');if(dl){if(confirm('이 주문을 지울까요?'))await DB.remove('rooms/'+code+'/orders/'+dl.dataset.delo);return}
+      if(!b)return;const a=b.dataset.act;
+      if(a==='cm')copyText(menuText());else if(a==='cp')copyText(personText());else if(a==='ci')copyText(inviteText());
+      else if(a==='close'){if(isClosed(room))await DB.update('rooms/'+code,{closed:false,deadline:null});else{if(!confirm('주문을 마감할까요? 마감하면 더 못 바꿔요.'))return;await DB.update('rooms/'+code,{closed:true})}}
+      else if(a==='roster'){openModal('<h3>참여자 명단</h3><textarea id="rt">'+esc((room.roster||[]).join('\n'))+'</textarea><div class="acts" style="margin-top:12px"><button class="btn" id="rc">취소</button><button class="btn primary" id="rs">저장</button></div>');
+        $('#rc').onclick=closeModal;$('#rs').onclick=async()=>{const r=parseRoster($('#rt').value);await DB.set('rooms/'+code+'/roster',r.length?r:null);ls.set('mwo_roster',r.join('\n'));closeModal();toast('저장했어요')}}
+      else if(a==='delroom'){if(!confirm('방과 주문 내용을 모두 지울까요? 되돌릴 수 없어요.'))return;await DB.remove('rooms/'+code);await DB.remove('roomIndex/'+code);
+        ls.set('mwo_recent',(ls.get('mwo_recent',[])||[]).filter(r=>r.code!==code));location.hash='#/'}});
+    pane.addEventListener('change',async e=>{const c=e.target.closest('[data-chk]');if(c){await DB.set('rooms/'+code+'/checks/'+c.dataset.chk,c.checked?true:null);return}
+      const p=e.target.closest('[data-paid]');if(p)await DB.set('rooms/'+code+'/orders/'+p.dataset.paid+'/paid',p.checked)})}
+
+  function setMode(m){mode=m;const seg=$('#seg');if(seg)seg.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.m===m));
+    if(m==='host')renderHost();else buildOrder()}
+  if(isHost()){$('#seg').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(b&&b.dataset.m!==mode)setMode(b.dataset.m)});hostEvents()}
+
+  let first=true,unShop=null;
+  const unRoom=DB.on('rooms/'+code,v=>{
+    if(!v){pane.innerHTML='<div class="card">방이 지워졌어요.</div>';return}
+    room=v;renderHead();
+    if(first){first=false;setMode(mode);unShop=DB.on('shops/'+room.shopId,s=>{shop=s||{menus:{}};if(mode==='order')renderMenuSec()});return}
+    if(mode==='host')renderHost();
+    else{if(mySig()!==sig){sig=mySig();renderMenuSec();renderCartSec()}if(!typing&&(room.roster||[]).length)renderNameSec()}});
+  cleanup.push(()=>{unRoom();if(unShop)unShop()})}
+
+// ───────── 시작 ─────────
+(async()=>{
+  try{DB=FIREBASE_CONFIG?await makeFirebaseDB(FIREBASE_CONFIG):makeLocalDB()}catch(e){DB=makeLocalDB()}
+  try{await sweepExpired()}catch(e){}
+  route()})();
+</script>
+</body>
+</html>
