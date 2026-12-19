@@ -84,6 +84,9 @@ label{display:block;font-size:14px;color:var(--sub);margin:10px 0 4px}
 // null 이면 '체험 모드'(이 기기 브라우저에만 저장)로 돌아가요.
 const FIREBASE_CONFIG = null;
 const ROOM_DAYS = 7;
+// 카카오 개발자(developers.kakao.com)에서 받은 'JavaScript 키'를 넣으면 근처 가게 검색이 카카오 지도로 정확해져요.
+// null 이면 OpenStreetMap 데이터로 찾아요(무료, 일부 가게가 빠질 수 있음).
+const KAKAO_JS_KEY = null;
 
 // ───────── 도구 ─────────
 const $=(s,r=document)=>r.querySelector(s);
@@ -219,12 +222,95 @@ function viewHome(){
   const go=()=>{const c=$('#jc').value.trim().toLowerCase();if(c.length<4){toast('방 코드를 확인해 주세요');return}location.hash='#/r/'+c};
   $('#jb').onclick=go;$('#jc').onkeydown=e=>{if(e.key==='Enter')go()}}
 
+// ───────── 근처 가게 찾기 ─────────
+const NB_CHIPS=[
+ {l:'카페',kk:'CE7',osm:{am:'cafe'}},
+ {l:'음식점',kk:'FD6',osm:{am:'restaurant|fast_food|food_court'}},
+ {l:'분식',q:'분식',osm:{am:'restaurant|fast_food',cu:'korean|snack'}},
+ {l:'한식',q:'한식',osm:{am:'restaurant',cu:'korean'}},
+ {l:'치킨',q:'치킨',osm:{am:'restaurant|fast_food',cu:'chicken'}},
+ {l:'중식',q:'중국집',osm:{am:'restaurant|fast_food',cu:'chinese'}},
+ {l:'일식',q:'일식',osm:{am:'restaurant|fast_food',cu:'japanese|sushi'}},
+ {l:'피자',q:'피자',osm:{am:'restaurant|fast_food',cu:'pizza'}},
+ {l:'햄버거',q:'햄버거',osm:{am:'restaurant|fast_food',cu:'burger'}},
+ {l:'도시락',q:'도시락',osm:{am:'restaurant|fast_food',cu:'lunch|korean'}}];
+let nbLoc=null,kakaoReady=null;
+function getLoc(){return new Promise((res,rej)=>{
+  if(nbLoc&&now()-nbLoc.t<300000)return res(nbLoc);
+  if(!navigator.geolocation)return rej(new Error('nogeo'));
+  navigator.geolocation.getCurrentPosition(p=>{nbLoc={lat:p.coords.latitude,lng:p.coords.longitude,t:now()};res(nbLoc)},e=>rej(e),{timeout:12000,maximumAge:300000})})}
+function loadKakao(){
+  if(kakaoReady)return kakaoReady;
+  kakaoReady=new Promise((res,rej)=>{
+    if(window.kakao&&kakao.maps&&kakao.maps.services)return res();
+    const s=document.createElement('script');
+    s.src='https://dapi.kakao.com/v2/maps/sdk.js?appkey='+encodeURIComponent(KAKAO_JS_KEY)+'&libraries=services&autoload=false';
+    s.onload=()=>kakao.maps.load(res);s.onerror=()=>{kakaoReady=null;rej(new Error('kakao-load'))};document.head.appendChild(s)});
+  return kakaoReady}
+const km=(a,b,c,d)=>{const r=Math.PI/180,x=(c-a)*r,y=(d-b)*r,h=Math.sin(x/2)**2+Math.cos(a*r)*Math.cos(c*r)*Math.sin(y/2)**2;return Math.round(12742000*Math.asin(Math.sqrt(h)))};
+const fmtDist=d=>d==null?'':(d<1000?d+'m':(d/1000).toFixed(1)+'km');
+function searchKakao(o){return loadKakao().then(()=>new Promise((res,rej)=>{
+  const S=kakao.maps.services,ps=new S.Places(),opt={size:15,page:o.page||1};
+  if(o.loc){opt.location=new kakao.maps.LatLng(o.loc.lat,o.loc.lng);opt.radius=o.radius;opt.sort=S.SortBy.DISTANCE}
+  const cb=(data,status,pg)=>{
+    if(status===S.Status.OK)res({items:data.map(d=>({name:d.place_name,cat:String(d.category_name||'').split(' > ').slice(-2).join(' · '),dist:d.distance!==''&&d.distance!=null?Number(d.distance):null,addr:d.road_address_name||d.address_name||'',phone:d.phone||'',url:d.place_url||''})),hasMore:!!(pg&&pg.current<pg.last)});
+    else if(status===S.Status.ZERO_RESULT)res({items:[],hasMore:false});else rej(new Error('kakao-status'))};
+  if(o.chip&&o.chip.kk&&o.loc&&!o.text)ps.categorySearch(o.chip.kk,cb,opt);
+  else ps.keywordSearch(o.text||(o.chip&&(o.chip.q||o.chip.l))||'맛집',cb,opt)}))}
+async function searchOsm(o){
+  if(!o.loc)throw new Error('noloc');
+  const c=o.chip&&o.chip.osm,am=c?c.am:'cafe|restaurant|fast_food|food_court',cu=c&&c.cu?'["cuisine"~"'+c.cu+'"]':'';
+  const body='[out:json][timeout:20];nwr["amenity"~"^('+am+')$"]'+cu+'(around:'+o.radius+','+o.loc.lat+','+o.loc.lng+');out center 100;';
+  const r=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'data='+encodeURIComponent(body)});
+  if(!r.ok)throw new Error('osm-status');const j=await r.json();const AM={cafe:'카페',restaurant:'음식점',fast_food:'패스트푸드',food_court:'푸드코트'};
+  let items=(j.elements||[]).filter(e=>e.tags&&e.tags.name).map(e=>{
+    const lat=e.lat!=null?e.lat:(e.center||{}).lat,lon=e.lon!=null?e.lon:(e.center||{}).lon;
+    return{name:e.tags.name,cat:AM[e.tags.amenity]||'',dist:lat!=null?km(o.loc.lat,o.loc.lng,lat,lon):null,addr:[e.tags['addr:street'],e.tags['addr:housenumber']].filter(Boolean).join(' '),phone:e.tags.phone||e.tags['contact:phone']||'',url:''}});
+  if(o.text)items=items.filter(i=>i.name.indexOf(o.text)>=0);
+  items.sort((a,b)=>(a.dist==null)-(b.dist==null)||a.dist-b.dist);
+  return{items:items.slice(0,40),hasMore:false}}
+function openNearby(onPick){
+  let cur=null,results=[],page=1,busy=false;
+  openModal('<h3>근처 가게 찾기</h3><p class="muted" style="margin:0 0 8px;font-size:14px">내 위치 주변에서 찾아요. 처음엔 위치 허용을 눌러 주세요.</p>'
+   +'<div class="chips" id="nbc">'+NB_CHIPS.map((c,i)=>'<button class="chip" data-c="'+i+'">'+c.l+'</button>').join('')+'</div>'
+   +'<div class="row"><input id="nbq" maxlength="20" placeholder="가게·메뉴 이름 (선택)" autocomplete="off"><button class="btn" id="nbs">검색</button></div>'
+   +'<div class="row" style="margin-top:8px"><label for="nbr" style="margin:0;white-space:nowrap">반경</label><select id="nbr"><option value="500">500m</option><option value="1000" selected>1km</option><option value="2000">2km</option></select><button class="btn sm" id="nbx">닫기</button></div>'
+   +'<p class="muted" id="nbm" style="font-size:14px;margin:10px 0 4px"></p><div id="nbl"></div>'
+   +(KAKAO_JS_KEY?'':'<small>지도 데이터(OpenStreetMap)라 일부 가게가 빠질 수 있어요.</small>'));
+  const box=$('#modal .box');
+  const msg=t=>{$('#nbm').textContent=t};
+  async function run(p){
+    if(busy)return;busy=true;const text=$('#nbq').value.trim();
+    if(cur==null&&!text){msg('종류를 고르거나 이름을 써 주세요.');busy=false;return}
+    msg('찾는 중…');let loc=null,note='';
+    try{loc=await getLoc()}catch(e){
+      if(!KAKAO_JS_KEY){msg('위치를 가져오지 못했어요. 주소창 왼쪽 자물쇠에서 위치를 허용으로 바꿔 주세요.');busy=false;return}
+      note='위치 없이 이름으로만 찾았어요. 위치를 허용하면 가까운 순으로 나와요. '}
+    const o={chip:cur!=null?NB_CHIPS[cur]:null,text,loc,radius:Number($('#nbr').value),page:p};
+    try{const r=KAKAO_JS_KEY?await searchKakao(o):await searchOsm(o);
+      page=p;results=p>1?results.concat(r.items):r.items;
+      msg(note+(results.length?'':'찾은 가게가 없어요. 반경을 넓혀 보세요.'));
+      $('#nbl').innerHTML=results.map((it,i)=>'<div class="prow"><div><b>'+esc(it.name)+'</b><small>'+esc([it.cat,fmtDist(it.dist)].filter(Boolean).join(' · '))+'</small>'+(it.addr?'<small>'+esc(it.addr)+'</small>':'')+'</div><div class="pr"><a class="btn sm" target="_blank" rel="noopener noreferrer" href="'+esc(safeUrl(it.url)||'https://map.kakao.com/link/search/'+encodeURIComponent(it.name))+'">지도</a><button class="btn sm primary" data-pick="'+i+'">선택</button></div></div>').join('')
+        +(r.hasMore?'<button class="btn" id="nbmore" style="width:100%;margin-top:8px">더 보기</button>':'')}
+    catch(e){msg(KAKAO_JS_KEY?'카카오 지도를 불러오지 못했어요. 키와 등록한 사이트 주소를 확인해 주세요.':'지도 데이터를 불러오지 못했어요. 잠시 뒤 다시 해 주세요.')}
+    busy=false}
+  box.addEventListener('click',e=>{
+    const c=e.target.closest('[data-c]');if(c){cur=Number(c.dataset.c);box.querySelectorAll('[data-c]').forEach(x=>x.classList.toggle('on',x===c));run(1);return}
+    if(e.target.closest('#nbs')){run(1);return}if(e.target.closest('#nbx')){closeModal();return}
+    if(e.target.closest('#nbmore')){run(page+1);return}
+    const p=e.target.closest('[data-pick]');if(p){const it=results[Number(p.dataset.pick)];closeModal();onPick(it)}});
+  box.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='nbq')run(1)})}
+
 // ───────── 가게 목록 / 편집 ─────────
 async function viewShops(){
   const t=navTok;shell('<p class="muted">불러오는 중…</p>',{back:'#/'});
   const shops=(await DB.get('shops'))||{};if(t!==navTok)return;
   const arr=Object.entries(shops).map(([id,s])=>({id,...s})).sort((a,b)=>(a.name||'').localeCompare(b.name||'','ko'));
-  shell('<h2>단골 가게</h2>'+(arr.length?arr.map(s=>'<a class="card rrow" href="#/shop/'+s.id+'"><b>'+esc(s.name)+'</b><small>메뉴 '+Object.keys(s.menus||{}).length+'개</small></a>').join(''):'<div class="card muted">아직 가게가 없어요. 아래에서 등록해 주세요.</div>')+'<a class="btn primary" href="#/shop/new">+ 새 가게 등록</a>',{back:'#/'})}
+  shell('<h2>단골 가게</h2>'+(arr.length?arr.map(s=>'<a class="card rrow" href="#/shop/'+s.id+'"><b>'+esc(s.name)+'</b><small>메뉴 '+Object.keys(s.menus||{}).length+'개</small></a>').join(''):'<div class="card muted">아직 가게가 없어요. 아래에서 등록해 주세요.</div>')+'<button class="btn primary" id="nbo">근처에서 찾아 등록</button><a class="btn" href="#/shop/new">+ 직접 등록</a>',{back:'#/'});
+  $('#nbo').onclick=()=>openNearby(async it=>{
+    const have=arr.find(s=>(s.name||'').trim()===it.name.trim());
+    if(have){toast('이미 등록된 가게예요');location.hash='#/shop/'+have.id;return}
+    const sid=rid(8);await DB.set('shops/'+sid,{name:it.name.slice(0,40),link:safeUrl(it.url),updatedAt:now()});toast('등록했어요. 메뉴를 넣어 주세요');location.hash='#/shop/'+sid})}
 
 async function viewShop(id){
   const t=navTok;const isNew=id==='new';
@@ -264,7 +350,7 @@ async function viewNew(){
   const shops=(await DB.get('shops'))||{};if(t!==navTok)return;
   const arr=Object.entries(shops).map(([id,s])=>({id,...s})).sort((a,b)=>(a.name||'').localeCompare(b.name||'','ko'));
   const lastRoster=ls.get('mwo_roster','');
-  shell('<h2>주문방 만들기</h2><div class="card"><label for="sh">가게</label><select id="sh">'+arr.map(s=>'<option value="'+s.id+'">'+esc(s.name)+'</option>').join('')+'<option value="__new">+ 새 가게 등록하기</option></select>'
+  shell('<h2>주문방 만들기</h2><div class="card"><label for="sh">가게</label><select id="sh">'+arr.map(s=>'<option value="'+s.id+'">'+esc(s.name)+'</option>').join('')+'<option value="__new">+ 새 가게 등록하기</option></select><div style="margin-top:8px"><button class="btn sm" id="nbo" type="button">근처 가게 찾기</button></div>'
    +'<div id="ns" '+(arr.length?'hidden':'')+'><label for="nn">가게 이름</label><input id="nn" maxlength="40" placeholder="예: 맛나분식"><label for="nl">배달앱 링크 (선택)</label><input id="nl" placeholder="https://..."></div>'
    +'<label for="ti">방 제목</label><input id="ti" maxlength="30" value="'+md(now())+' 점심 주문">'
    +'<label for="dl">주문 마감 시각 (선택)</label><input id="dl" type="time">'
@@ -273,6 +359,10 @@ async function viewNew(){
    +'<button class="btn primary big" id="mk">방 열기</button>',{back:'#/'});
   const sel=$('#sh');if(!arr.length)sel.value='__new';
   sel.onchange=()=>{$('#ns').hidden=sel.value!=='__new'};if(sel.value==='__new')$('#ns').hidden=false;
+  $('#nbo').onclick=()=>openNearby(it=>{
+    const have=arr.find(s=>(s.name||'').trim()===it.name.trim());
+    if(have){sel.value=have.id;$('#ns').hidden=true;toast('이미 등록된 가게예요');return}
+    sel.value='__new';$('#ns').hidden=false;$('#nn').value=it.name.slice(0,40);$('#nl').value=safeUrl(it.url);toast('가게를 골랐어요')});
   $('#mk').onclick=async()=>{
     let shopId=sel.value,shopName='',shopLink='';
     if(shopId==='__new'){shopName=$('#nn').value.trim();shopLink=$('#nl').value.trim();if(!shopName){toast('가게 이름을 써 주세요');return}
