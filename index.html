@@ -218,6 +218,7 @@ const presetFor=name=>{const n=String(name||'').replace(/\s/g,'').toLowerCase();
 async function applyPreset(sid,name){const p=presetFor(name);if(!p)return 0;const up={};p.forEach((m,i)=>{up['menus/'+rid(6)]={name:m[0],price:m[1],t:now()+i,ref:true}});await DB.update('shops/'+sid,up);return p.length}
 // 네이버 지도/플레이스 주소에서 가게 번호만 뽑아요
 const naverId=t=>{t=String(t||'').trim();if(/^\d{5,}$/.test(t))return t;const m=t.match(/(?:place|restaurant|cafe|hospital|beauty|hairshop|accommodation)\/(\d{5,})/)||t.match(/[?&]id=(\d{5,})/);return m?m[1]:''};
+const naverShort=t=>{const m=String(t||'').trim().match(/^https:\/\/naver\.me\/[\w-]+\/?$/);return m?m[0]:''};
 const naverMenuUrl=id=>'https://pcmap.place.naver.com/restaurant/'+id+'/menu/list';
 const eff=m=>m.dp>0?m.dp:m.price;
 const isClosed=r=>!!(r.closed||(r.deadline&&now()>r.deadline));
@@ -371,7 +372,7 @@ async function viewShop(id){
     const notes=(ms.some(m=>m.ref)?'<p class="muted" style="margin:0 0 8px;font-size:14px">노란 "참고가" 메뉴예요. 매장·배달앱 가격과 다를 수 있으니 확인해서 고쳐 주세요. 고치면 표시가 없어져요.</p>':'')
       +(ms.length?'':'<p style="margin:0 0 8px">아직 메뉴가 없어요. 아래 방법으로 넣어 보세요.</p><div class="acts" style="margin-bottom:8px">'+(lk?'<a class="btn" target="_blank" rel="noopener noreferrer" href="'+esc(lk)+'">가게 링크 열기</a>':'')+'<a class="btn" target="_blank" rel="noopener noreferrer" href="https://search.naver.com/search.naver?query='+encodeURIComponent(shop.name+' 메뉴')+'">메뉴 검색하기</a></div><p class="muted" style="margin:0 0 8px;font-size:14px">메뉴판을 보며 아래 "한꺼번에 넣기"에 붙여 넣으세요. 메뉴판 사진을 Claude에게 주면 정리해 드려요.</p>');
     shell('<h2>'+(isNew?'새 가게 등록':'가게 정보')+'</h2><div class="card"><label for="sn">가게 이름</label><input id="sn" maxlength="40" value="'+esc(shop.name)+'" placeholder="예: 맛나분식">'
-     +'<label for="sl">배달앱 링크 (배민·요기요 공유 링크, 없어도 돼요)</label><input id="sl" value="'+esc(shop.link||'')+'" placeholder="https://..."><label for="sm">네이버 지도 주소 (메뉴판을 화면에 띄워요)</label><input id="sm" value="'+esc(shop.nid?naverMenuUrl(shop.nid):'')+'" placeholder="https://m.place.naver.com/…/1234567…"><small>네이버 지도에서 가게를 열고 주소창의 주소를 붙여 넣으세요. naver.me 짧은 주소는 열어서 바뀐 긴 주소를 넣어 주세요.</small><div style="margin-top:12px"><button class="btn primary" id="ss">'+(isNew?'등록하기':'저장')+'</button></div></div>'
+     +'<label for="sl">배달앱 링크 (배민·요기요 공유 링크, 없어도 돼요)</label><input id="sl" value="'+esc(shop.link||'')+'" placeholder="https://..."><label for="sm">네이버 지도 주소 (메뉴판을 화면에 띄워요)</label><input id="sm" value="'+esc(shop.nid?naverMenuUrl(shop.nid):(shop.nurl||''))+'" placeholder="https://naver.me/… 또는 네이버 지도 주소"><small>네이버 지도 앱에서 가게를 열고 공유 → 링크 복사를 붙여 넣으세요.</small><div style="margin-top:12px"><button class="btn primary" id="ss">'+(isNew?'등록하기':'저장')+'</button></div></div>'
      +(isNew?'<p class="muted">가게를 등록한 뒤에 메뉴를 넣을 수 있어요.</p>':
       '<div class="card"><h3>메뉴 ('+ms.length+')</h3>'+notes+'<p class="muted" style="margin:0 0 6px;font-size:13px">배달가를 넣으면 주문할 때 배달가로 계산해요. 비워 두면 매장가로 계산해요.</p><div id="ml">'+ms.map(m=>'<div class="mrow" data-mid="'+m.id+'"><input class="mn" maxlength="30" value="'+esc(m.name)+'" aria-label="메뉴 이름"><input class="mp" type="number" inputmode="numeric" value="'+m.price+'" aria-label="매장가"'+(m.ref?' style="background:#FFF6D6"':'')+' placeholder="매장가"><input class="md" type="number" inputmode="numeric" value="'+(m.dp||'')+'" aria-label="배달가" placeholder="배달가"><button class="btn sm danger" data-del>삭제</button></div>').join('')+'</div>'
       +'<div class="mrow"><input id="an" maxlength="30" placeholder="새 메뉴 이름"><input id="ap" type="number" inputmode="numeric" placeholder="매장가"><input id="ad" type="number" inputmode="numeric" placeholder="배달가"><button class="btn sm" id="aa">추가</button></div></div>'
@@ -379,9 +380,9 @@ async function viewShop(id){
       +'<button class="btn danger" id="ds">이 가게 삭제</button>'),{back:'#/shops'});
     $('#ss').onclick=async()=>{const name=$('#sn').value.trim();if(!name){toast('가게 이름을 써 주세요');return}
       const link=$('#sl').value.trim();if(link&&!safeUrl(link)){toast('링크는 https:// 로 시작해야 해요');return}
-      const nraw=$('#sm').value.trim(),nid=naverId(nraw);if(nraw&&!nid){toast('네이버 지도 주소에서 가게 번호를 못 찾았어요');return}
-      const sid=isNew?rid(8):id;await DB.update('shops/'+sid,{name,link,nid:nid||null,updatedAt:now()});if(isNew)await applyPreset(sid,name);toast('저장했어요');
-      if(isNew)location.hash='#/shop/'+sid;else{shop.name=name;shop.link=link;shop.nid=nid||null}};
+      const nraw=$('#sm').value.trim(),nid=naverId(nraw),nurl=nid?'':naverShort(nraw);if(nraw&&!nid&&!nurl){toast('네이버 지도 링크가 아니에요');return}
+      const sid=isNew?rid(8):id;await DB.update('shops/'+sid,{name,link,nid:nid||null,nurl:nurl||null,updatedAt:now()});if(isNew)await applyPreset(sid,name);toast('저장했어요');
+      if(isNew)location.hash='#/shop/'+sid;else{shop.name=name;shop.link=link;shop.nid=nid||null;shop.nurl=nurl||null}};
     if(isNew)return;
     const reload=async()=>{shop=await DB.get('shops/'+id)||shop;draw()};
     $('#ml').addEventListener('change',async e=>{const row=e.target.closest('[data-mid]');if(!row)return;const name=row.querySelector('.mn').value.trim();if(!name){toast('이름을 비울 수 없어요');return}
@@ -427,7 +428,7 @@ async function viewNew(){
     $('#mk').disabled=true;
     try{
       let have=0;
-      if(shopId==='__new'){shopId=rid(8);await DB.set('shops/'+shopId,{name:shopName,link:shopLink,nid:naverId($('#nm2').value)||null,updatedAt:now()});have=await applyPreset(shopId,shopName)}
+      if(shopId==='__new'){shopId=rid(8);await DB.set('shops/'+shopId,{name:shopName,link:shopLink,nid:naverId($('#nm2').value)||null,nurl:naverShort($('#nm2').value)||null,updatedAt:now()});have=await applyPreset(shopId,shopName)}
       else{have=menusOf(shops[shopId]).length;if(!have)have=await applyPreset(shopId,shopName)}
       if(!have){toast('이 가게는 메뉴가 없어요. 메뉴를 먼저 넣고 방을 열어 주세요');location.hash='#/shop/'+shopId;return}
       let code='';for(let i=0;i<6;i++){const c=rid(6);if(!(await DB.get('rooms/'+c))){code=c;break}}
@@ -486,19 +487,19 @@ function enterRoom(code,room0){
     $('#cartSec').addEventListener('input',e=>{if(e.target.id==='note')note=e.target.value});
   }
   let navShown='',navOff=false;
-  function renderNav(force){const el=$('#navSec');if(!el)return;const id=shop&&shop.nid?String(shop.nid):'';
-    const key=id||'q';if(!force&&key===navShown)return;navShown=key;const wp=document.querySelector('.wrap');
+  function renderNav(force){const el=$('#navSec');if(!el)return;const id=shop&&shop.nid?String(shop.nid):'',sh=!id&&shop&&shop.nurl?String(shop.nurl):'';
+    const key=id||sh||'q';if(!force&&key===navShown)return;navShown=key;const wp=document.querySelector('.wrap');
     el.hidden=false;pane.classList.add('nv');if(wp)wp.classList.add('nv');el.classList.toggle('off',navOff);
-    const src=id?naverMenuUrl(id):'https://pcmap.place.naver.com/place/list?query='+encodeURIComponent(room.shopName);
+    const src=id?naverMenuUrl(id):(sh||'https://pcmap.place.naver.com/place/list?query='+encodeURIComponent(room.shopName));
     el.innerHTML='<div class="nh"><span>네이버 지도 메뉴판</span><button class="btn sm" id="navt">'+(navOff?'펴기':'접기')+'</button></div>'
-     +(id?'':'<p class="muted" style="margin:0;padding:0 12px 8px;font-size:13px">우리 가게 지점을 눌러 "메뉴" 탭을 보세요.'+(isHost()?' 지점을 정했으면 아래에 주소를 넣어 고정하세요.':'')+'</p>')
+     +(id?'':'<p class="muted" style="margin:0;padding:0 12px 8px;font-size:13px">'+(sh?'고정된 지점이에요. 위쪽 "메뉴" 탭을 눌러 보세요.':'① 우리 지점을 누르고 ② 위쪽 "메뉴" 탭을 눌러 보세요.'+(isHost()?' 지점 화면에서 공유 링크를 복사해 아래에 넣으면 모두에게 그 지점이 바로 떠요.':''))+'</p>')
      +'<iframe title="네이버 지도 메뉴판" loading="lazy" referrerpolicy="no-referrer" src="'+esc(src)+'"></iframe>'
-     +(isHost()?'<details style="padding:8px 12px"><summary style="cursor:pointer;font-weight:700">메뉴를 앱에 넣기 (수합자)</summary><p class="muted" style="margin:6px 0;font-size:13px">① 위 메뉴판의 "메뉴" 화면에서 글을 전체 선택해 복사 → 아래에 붙여넣고 "메뉴 넣기"<br>② 필요하면 가게 주소를 붙여넣어 메뉴판 고정</p><textarea id="nvtx" rows="4" placeholder="네이버 메뉴 글 붙여넣기"></textarea><div class="acts" style="margin:6px 0"><button class="btn primary" id="nvmn">메뉴 넣기</button></div>'+(id?'':'<div class="row"><input id="nvin" placeholder="네이버 지도 가게 주소"><button class="btn" id="nvok">고정</button></div>')+'</details>':'');
+     +(isHost()?'<details style="padding:8px 12px"><summary style="cursor:pointer;font-weight:700">메뉴를 앱에 넣기 (수합자)</summary><p class="muted" style="margin:6px 0;font-size:13px">① 위 메뉴판의 "메뉴" 화면에서 글을 전체 선택해 복사 → 아래에 붙여넣고 "메뉴 넣기"<br>② 필요하면 가게 주소를 붙여넣어 메뉴판 고정</p><textarea id="nvtx" rows="4" placeholder="네이버 메뉴 글 붙여넣기"></textarea><div class="acts" style="margin:6px 0"><button class="btn primary" id="nvmn">메뉴 넣기</button></div>'+((id||sh)?'':'<div class="row"><input id="nvin" placeholder="네이버 지도 공유 링크 붙여넣기"><button class="btn" id="nvok">고정</button></div>')+'</details>':'');
     const mn=$('#nvmn');if(mn)mn.onclick=async()=>{const r=parseMenus($('#nvtx').value);if(!r.menus.length){toast('읽을 수 있는 메뉴가 없어요. 메뉴 이름과 가격이 보이게 복사해 주세요');return}
       const have=new Set(menusOf(shop).map(m=>m.name.toLowerCase()));const up={};let n=0;r.menus.forEach((m,i)=>{if(have.has(m.name.toLowerCase()))return;have.add(m.name.toLowerCase());up['menus/'+rid(6)]={name:m.name,price:m.price,t:now()+i};n++});
       if(!n){toast('이미 있는 메뉴예요');return}await DB.update('shops/'+room.shopId,up);$('#nvtx').value='';toast(n+'개 넣었어요')};
     $('#navt').onclick=()=>{navOff=!navOff;renderNav(true)};
-    const ok=$('#nvok');if(ok)ok.onclick=async()=>{const n=naverId($('#nvin').value);if(!n){toast('주소에서 가게 번호를 못 찾았어요');return}await DB.update('shops/'+room.shopId,{nid:n});toast('가게 메뉴판을 고정했어요')}}
+    const ok=$('#nvok');if(ok)ok.onclick=async()=>{const raw=$('#nvin').value,n=naverId(raw),sf=naverShort(raw);if(!n&&!sf){toast('네이버 지도 링크가 아니에요. 지점 화면의 공유 링크를 복사해 주세요');return}await DB.update('shops/'+room.shopId,n?{nid:n}:{nurl:sf});toast('가게 메뉴판을 고정했어요')}}
   function selectName(n,quiet){me=n.trim().slice(0,12);ls.set('mwo_myname',me);typing=false;
     const o=(room.orders||{})[keyOf(me)];cart=o?clone(o.items||{}):{};note=o&&o.note||'';sig=mySig();
     renderNameSec();renderMenuSec();renderCartSec()}
