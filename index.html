@@ -73,8 +73,14 @@ label{display:block;font-size:14px;color:var(--sub);margin:10px 0 4px}
 .seg{display:flex;gap:6px}.seg button{flex:1;min-height:40px;border:1px solid var(--line);background:#fff;border-radius:10px;font:inherit;cursor:pointer}.seg button.on{background:var(--main);border-color:var(--main);color:#fff;font-weight:700}
 .roomhead h2{margin:0}.tags{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
 .tag{font-size:13px;background:var(--soft);color:var(--main-d);border-radius:8px;padding:2px 8px}.tag.warn{background:#fde2de;color:var(--warn)}
-.mrow{display:grid;grid-template-columns:1fr 84px 84px 52px;gap:6px;margin-bottom:6px}
-.mrow .mn{grid-column:1/-1}.mrow.hd{display:block;margin:0 0 4px;font-size:12px;color:var(--sub)}
+.mrow{display:grid;grid-template-columns:116px 1fr 82px 82px 52px;gap:6px;margin-bottom:8px;padding-bottom:8px;border-bottom:1px dashed var(--line)}
+.mrow:last-child{border-bottom:0;margin-bottom:0;padding-bottom:0}
+@media(max-width:600px){.mrow{grid-template-columns:1fr 1fr 52px}.mrow .mc{grid-column:1/2}.mrow .mn{grid-column:2/-1}}
+.cathead{display:flex;align-items:center;justify-content:space-between;margin:14px 2px 6px;padding-bottom:4px;border-bottom:1px solid var(--line);font-size:15px;font-weight:800;color:var(--ink)}
+.cathead small{font-weight:600}
+.catbar{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 8px}
+.catbar .chip{min-height:34px;padding:3px 12px;font-size:14px}
+.msearch{margin:6px 0 8px}
 .dpbadge{display:inline-block;margin-top:2px;padding:0 6px;border-radius:6px;font-size:11px;color:#0b5d3b;background:#D7F2E3}
 .acts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .codebox{font-size:22px;letter-spacing:3px;font-weight:700}
@@ -106,12 +112,15 @@ const ROOM_DAYS = 7;
 // 카카오 개발자(developers.kakao.com)에서 받은 'JavaScript 키'를 넣으면 근처 가게 검색이 카카오 지도로 정확해져요.
 // null 이면 OpenStreetMap 데이터로 찾아요(무료, 일부 가게가 빠질 수 있음).
 const KAKAO_JS_KEY = "bf154cc648194131497929cccc8b2b12";
+// (선택) 실시간 메뉴 조회 프록시(예: Cloudflare Worker) 주소를 넣으면 개인 카페 메뉴도 온라인에서 자동으로 불러와요.
+// 응답 형식: { "menus": [{ "name": "아메리카노", "price": 4500, "cat": "커피" }] } (가격 없으면 0 → "정보 없음")
+const MENU_API_URL = "";
 
 // ───────── 도구 ─────────
 const $=(s,r=document)=>r.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const won=n=>(Number(n)||0).toLocaleString('ko-KR')+'원';
-const ptx=n=>Number(n)>0?won(n):'가격 미정';
+const ptx=n=>Number(n)>0?won(n):'정보 없음';
 const now=()=>Date.now();
 const rid=(n,al='abcdefghjkmnpqrstuvwxyz23456789')=>{const a=new Uint32Array(n);(window.crypto||{getRandomValues:x=>x.forEach((_,i)=>x[i]=Math.random()*4294967296)}).getRandomValues(a);return Array.from(a,v=>al[v%al.length]).join('')};
 const pin4=()=>rid(4,'0123456789');
@@ -210,48 +219,293 @@ async function sweepExpired(){
   for(const [c,exp] of Object.entries(idx)){if(Number(exp)<now()){await DB.remove('rooms/'+c);await DB.remove('roomIndex/'+c)}}
   ls.set('mwo_recent',(ls.get('mwo_recent',[])||[]).filter(r=>r.expiresAt>now()))}
 
-// ───────── 공통 ─────────
-const menusOf=s=>Object.entries((s&&s.menus)||{}).map(([id,m])=>({id,name:m.name,price:Number(m.price)||0,t:m.t||0,dp:Number(m.dp)||0,ref:!!m.ref})).sort((a,b)=>a.t-b.t||a.name.localeCompare(b.name,'ko'));
-// 이름이 알려진 프랜차이즈는 기본 메뉴를 '참고가'로 넣어요(가격은 매장·배달앱과 다를 수 있음, 2026-12 기준 공개 자료)
+// ───────── 공통 · 메뉴 분류 · 자동 메뉴 ─────────
+const CAT_ORDER=['커피','콜드브루','라떼·논커피','티·에이드','스무디·프라페','디저트·베이커리','식사·기타'];
+const CAT_ICON={'커피':'☕','콜드브루':'🧊','라떼·논커피':'🥛','티·에이드':'🍵','스무디·프라페':'🥤','디저트·베이커리':'🍰','식사·기타':'🍽'};
+function catOf(name){
+  const n=String(name||'').replace(/\s/g,'').toLowerCase();
+  if(/콜드브루|더치|니트로/.test(n))return '콜드브루';
+  if(/스무디|프라페|프라푸치노|쉐이크|셰이크|블렌디드|퐁크러쉬|크러쉬|플랫치노|프레치노|슬러시|빙수|요거트/.test(n))return '스무디·프라페';
+  if(/케이크|케익|마카롱|쿠키|와플|브레드|크로플|크루아상|크로와상|베이글|샌드위치|토스트|스콘|휘낭시에|마들렌|브라우니|머핀|도넛|빵|카스테라|티라미수|타르트|푸딩|젤라또|아이스크림|츄러스|핫도그|붕어빵|디저트|피낭시에|파이|롤케익/.test(n))return '디저트·베이커리';
+  if(/에이드|아이스티|아샷추|밀크티|버블티|타로|콤부차|허브|캐모마일|페퍼민트|얼그레이|히비스커스|루이보스|유자|자몽|레몬|청포도|복숭아|주스|쥬스|식혜|수정과|콜라|사이다|탄산|티$|차$|티라떼/.test(n))return '티·에이드';
+  if(/초코|코코아|말차|녹차|딸기|고구마|오곡|미숫가루|곡물|흑당|흑설탕|이천쌀|쌀라떼|우유|밀크|율무|바나나|망고|블루베리|논커피|코코넛/.test(n))return '라떼·논커피';
+  if(/아메리카노|에스프레소|라떼|카푸치노|모카|마키아토|마키아또|마끼아또|아인슈페너|비엔나|플랫화이트|아포가토|돌체|바닐라|헤이즐넛|카라멜|토피넛|커피|할메가|믹스|다방|슈페너|슈클라우드|딥라떼|디카페인|카페|연유/.test(n))return '커피';
+  return '식사·기타';
+}
+const menusOf=s=>Object.entries((s&&s.menus)||{}).map(([id,m])=>({id,name:m.name,price:Number(m.price)||0,cat:(m.cat||'').trim()||catOf(m.name),t:m.t||0,dp:Number(m.dp)||0,ref:!!m.ref})).sort((a,b)=>a.t-b.t||a.name.localeCompare(b.name,'ko'));
+function groupMenusByCat(list){
+  const map=new Map();
+  list.forEach(m=>{const c=(m.cat||'').trim()||catOf(m.name);if(!map.has(c))map.set(c,[]);map.get(c).push(m)});
+  const keys=[...map.keys()].sort((a,b)=>{const ia=CAT_ORDER.indexOf(a),ib=CAT_ORDER.indexOf(b);return (ia<0?99:ia)-(ib<0?99:ib)||a.localeCompare(b,'ko')});
+  return keys.map(cat=>({cat,items:map.get(cat)}));
+}
+function catOptions(selected){
+  const list=CAT_ORDER.includes(selected)||!selected?CAT_ORDER:[selected,...CAT_ORDER];
+  return list.map(c=>'<option value="'+esc(c)+'"'+(c===selected?' selected':'')+'>'+esc(c)+'</option>').join('');
+}
+// 압축 형식: '카테고리': [['메뉴명', 가격(없으면 0)], ...]
+function expandCatalog(obj){
+  const out=[];
+  Object.entries(obj).forEach(([cat,items])=>items.forEach(it=>out.push({cat,name:it[0],price:Number(it[1])||0})));
+  return out;
+}
+// 국내 주요 카페 프랜차이즈 전체 메뉴 프리셋 (종류별, 가격 미확정/매장별 상이 항목은 0 → "정보 없음")
 const FRANCHISE=[
- {re:/메가(mgc|엠지씨)?커피|메가mgc|메가엠지씨/,menus:[['아메리카노(HOT)',1700],['아이스 아메리카노',2000],['할메가커피',2300],['왕할메가커피',3400],['큐브라떼',4200],['퐁크러쉬',3900]]},
- {re:/컴포즈/,menus:[['아메리카노',1500],['아샷추',3500],['돌체라떼',3800],['슈클라우드라떼',2900],['커피클라우드라떼',2900],['클래식딥라떼',2900],['바닐라 크림 라떼',2900]]},
- {re:/더벤티|theventi|더 벤티/,menus:[['핫 아메리카노',0],['아이스 아메리카노',0],['카페라떼',0],['바닐라딥라떼',3700],['헤이즐넛딥라떼',0],['토피넛라떼',0],['카페모카',0],['아인슈페너',0],['콜드브루',3700],['콜드브루라떼',0],['이천쌀라떼',3300],['초코라떼',0],['딸기라떼',0],['군고구마라떼',0],['흑설탕버블티',0],['복숭아아이스티',0],['자몽에이드',0],['수박주스',0],['수박라떼',0],['수박멜론크러쉬',0],['말차프라페',0],['자바칩프라페',0],['에스프레소쉐이크',0],['초코쉐이크',0],['(시즌)리얼딸기비엔나',3900],['(시즌)딸기오렌지티',3900],['(시즌)딸기밀크티라떼',4300],['(시즌)딸기초코 스무디',4400]]},
- {re:/빽다방/,menus:[['아메리카노(HOT)',1700],['아이스 아메리카노',2000],['카페라떼',3200],['카라멜마키아또',3700],['카페모카',3900]]}];
-const presetFor=name=>{const n=String(name||'').replace(/\s/g,'').toLowerCase();const f=FRANCHISE.find(x=>x.re.test(n));return f?f.menus:null};
-async function applyPreset(sid,name){const p=presetFor(name);if(!p)return 0;const up={};p.forEach((m,i)=>{up['menus/'+rid(6)]={name:m[0],price:m[1],t:now()+i,ref:true}});await DB.update('shops/'+sid,up);return p.length}
+ {label:'메가MGC커피',re:/메가(mgc|엠지씨)?커피|메가mgc|메가엠지씨/,menus:expandCatalog({
+   '커피':[['아메리카노(HOT)',1700],['아이스 아메리카노',2000],['메가리카노',3000],['꿀아메리카노',2700],['헤이즐넛 아메리카노',2700],['바닐라 아메리카노',2700],['할메가커피',2300],['왕할메가커피',3400],['할메가미숫커피',2900],['카페라떼',2900],['바닐라라떼',3400],['헤이즐넛라떼',3400],['연유라떼',3900],['큐브라떼',4200],['카라멜마끼아또',3700],['카페모카',3900],['카푸치노',2900],['티라미수라떼',3900],['에스프레소',1700],['디카페인 아메리카노',2700],['디카페인 카페라떼',3900]],
+   '콜드브루':[['콜드브루 오리지널',3500],['콜드브루 라떼',4000],['디카페인 콜드브루',3800],['디카페인 콜드브루 라떼',4300]],
+   '라떼·논커피':[['딸기라떼',3700],['녹차라떼',3500],['고구마라떼',3500],['곡물라떼',3300],['로얄밀크티라떼',3700],['흑당라떼',3300],['흑당버블라떼',3800],['흑당밀크티라떼',3500],['오레오초코라떼',3900],['핫초코',3500],['아이스초코',3500],['토피넛라떼',3800]],
+   '티·에이드':[['복숭아 아이스티',3000],['아샷추',3500],['유자차',3300],['레몬차',3300],['자몽차',3300],['사과유자차',3500],['캐모마일',2500],['페퍼민트',2500],['얼그레이',2500],['레몬에이드',3500],['자몽에이드',3500],['청포도에이드',3500],['체리콕',3300],['메가에이드',3900],['블루레몬에이드',3500],['라임모히또',3800],['딸기주스',4000],['딸기바나나주스',4000]],
+   '스무디·프라페':[['플레인 퐁크러쉬',3900],['딸기 퐁크러쉬',3900],['바나나 퐁크러쉬',3900],['쿠키프라페',3900],['리얼초코프라페',3900],['민트프라페',3900],['녹차프라페',3900],['스트로베리 치즈홀릭',4500],['플레인 요거트스무디',3900],['망고 요거트스무디',3900],['딸기 요거트스무디',3900],['유니콘프라페',4800]],
+   '디저트·베이커리':[['아이스 허니와플',2900],['크로크무슈',3800],['핫도그',0],['감자빵',3500],['초코스모어쿠키',2900],['말차스모어쿠키',2900],['티라미수 케이크',3900],['초코무스 케이크',3900],['치즈케이크',3900],['마카롱',0]]
+ })},
+ {label:'컴포즈커피',re:/컴포즈/,menus:expandCatalog({
+   '커피':[['아메리카노(HOT)',1500],['아이스 아메리카노',1500],['빅포즈 아메리카노',2500],['에스프레소',1500],['카페라떼',2900],['카푸치노',2900],['바닐라라떼',3300],['헤이즐넛라떼',3300],['카라멜마키아또',3500],['카페모카',3500],['돌체라떼',3800],['달고나라떼',3500],['아인슈페너 라떼',3900],['슈클라우드라떼',2900],['커피클라우드라떼',2900],['클래식딥라떼',2900],['바닐라 크림 라떼',2900],['디카페인 아메리카노',2500],['디카페인 카페라떼',3900]],
+   '콜드브루':[['더치커피',3300],['더치라떼',3800],['디카페인 더치커피',3800],['디카페인 더치라떼',4300]],
+   '라떼·논커피':[['곡물라떼',3300],['그린티라떼',3500],['더블초코라떼',3500],['리얼초코자바칩라떼',0],['고구마라떼',3500],['딸기라떼',3800],['민트초코오레오라떼',3800],['흑당카페라떼',3800],['흑당밀크',3500],['쿠키초코라떼',3800]],
+   '티·에이드':[['복숭아 아이스티',2500],['아샷추',3500],['유자차',3500],['레몬차',3500],['자몽차',3500],['자몽허니블랙티',3800],['캐모마일',2500],['페퍼민트',2500],['얼그레이',2500],['로즈마리',2500],['레몬에이드',3500],['자몽에이드',3500],['청포도에이드',3500],['망고에이드',3500],['패션후르츠에이드',3500],['유자에이드',3500],['주스(딸기/키위/오렌지)',0]],
+   '스무디·프라페':[['플레인 요거트스무디',3900],['딸기 요거트스무디',4200],['망고 요거트스무디',4200],['블루베리 요거트스무디',4200],['쿠키초코프라페',3900],['민트초코오레오프라페',3900],['그린티프라페',3900],['리얼초코자바칩프라페',4200],['커피밀크쉐이크',3900],['팥절미 밀크쉐이크',4200],['블루베리스무디',3900],['망고스무디',3900]],
+   '디저트·베이커리':[['벨기에 와플',0],['생크림 와플',0],['사과생크림 와플',0],['오레오생크림 와플',0],['크로플',0],['소금빵',0],['카스테라',0],['마카롱',0],['쿠키',0]]
+ })},
+ {label:'빽다방',re:/빽다방/,menus:expandCatalog({
+   '커피':[['앗!메리카노(HOT)',1700],['앗!메리카노(ICED)',2000],['빽사이즈 앗!메리카노',3000],['원조커피(HOT)',2500],['원조커피(ICED)',2500],['원조커피 제로슈거',2500],['달달연유라떼',3700],['카페라떼',3200],['바닐라라떼',3700],['카라멜마키아또',3700],['카페모카',3900],['코코넛커피스무디',4800],['아샷추',3500],['디카페인 아메리카노',2700]],
+   '콜드브루':[['콜드브루',4000],['콜드브루 라떼',4500],['콜드브루 연유라떼',4800]],
+   '라떼·논커피':[['완전초코',3500],['녹차라떼',3500],['토피넛라떼',3800],['미숫가루',2700],['고구마라떼',3500],['딸기라떼',3800],['블랙펄 카페라떼',3700],['블랙펄 밀크티',3500],['호떡라떼',0]],
+   '티·에이드':[['아이스티(복숭아/레몬)',2500],['달콤아이스티',2500],['깔라만시에이드',3500],['자몽에이드',4000],['청포도에이드',4000],['미초(석류/청포도)에이드',3500],['유자차',3500],['자몽차',3500],['페퍼민트티',2500],['캐모마일티',2500],['얼그레이티',2500],['식혜',2500],['완전딸기주스',4000],['완전망고주스',4000],['완전수박주스',4000]],
+   '스무디·프라페':[['원조빽스치노(베이직)',3300],['원조빽스치노(소프트)',3800],['완전초코빽스치노(베이직)',3500],['완전초코빽스치노(소프트)',4000],['녹차빽스치노(베이직)',3500],['녹차빽스치노(소프트)',4000],['피스타치오빽스치노',4500],['딸기바나나빽스치노',3800],['플레인 요거트스무디',3500],['딸기 요거트스무디',4000],['망고 요거트스무디',4000],['밀크쉐이크',3500]],
+   '디저트·베이커리':[['사라다빵',3500],['소세지빵',3000],['크리미단팥빵',2500],['크리미슈',2000],['호두크런치',0],['마들렌',0],['쿠키',0],['노말한소프트',2000]]
+ })},
+ {label:'더벤티',re:/더벤티|theventi|더 벤티/,menus:expandCatalog({
+   '커피':[['핫 아메리카노',1800],['아이스 아메리카노',2000],['카페라떼',3000],['바닐라딥라떼',3700],['헤이즐넛딥라떼',3700],['토피넛라떼',3700],['카라멜마끼아또',3700],['카페모카',3700],['연유라떼',3900],['아인슈페너',3900],['믹스커피',2500],['오트카페라떼',3700],['디카페인 아메리카노',2500]],
+   '콜드브루':[['콜드브루',3700],['콜드브루 라떼',4200],['콜드브루 아인슈페너',4500],['디카페인 콜드브루',4000]],
+   '라떼·논커피':[['이천쌀라떼',3300],['초코라떼',3500],['말차라떼',3500],['딸기라떼',3800],['군고구마라떼',3500],['오곡라떼',3500],['흑설탕버블티',3900],['타로버블티',3900],['로얄밀크티',3700]],
+   '티·에이드':[['복숭아아이스티',2800],['아샷추',3500],['자몽에이드',3500],['레몬에이드',3500],['청포도에이드',3500],['체리콕',3500],['메론소다',3500],['유자차',3300],['자몽차',3300],['레몬차',3300],['애플유자티',3500],['캐모마일',2500],['페퍼민트',2500],['얼그레이',2500],['수박주스',0],['(시즌)딸기오렌지티',3900]],
+   '스무디·프라페':[['말차프라페',3900],['자바칩프라페',3900],['쿠키앤크림프라페',3900],['민트초코프라페',3900],['플레인요거트스무디',3900],['딸기요거트스무디',4200],['망고요거트스무디',4200],['에스프레소쉐이크',3900],['초코쉐이크',3900],['딸기쉐이크',3900],['수박멜론크러쉬',0],['(시즌)딸기초코 스무디',4400]],
+   '디저트·베이커리':[['크로플',0],['소금빵',0],['마카롱',0],['쿠키',0],['케이크',0],['핫도그',0],['(시즌)리얼딸기비엔나',3900]]
+ })},
+ {label:'이디야커피',re:/이디야|ediya/,menus:expandCatalog({
+   '커피':[['아메리카노(HOT/ICED)',3200],['엑스트라 아메리카노',4200],['에스프레소',2900],['카페라떼',4200],['카푸치노',4200],['바닐라라떼',4500],['카라멜마끼아또',4500],['카페모카',4500],['화이트초콜릿모카',4500],['연유카페라떼',4700],['토피넛라떼',4200],['디카페인 아메리카노',3500]],
+   '콜드브루':[['콜드브루 아메리카노',3900],['콜드브루 라떼',4500],['콜드브루 화이트비엔나',4900],['흑당 콜드브루',4700]],
+   '라떼·논커피':[['초콜릿',3900],['민트초콜릿',4200],['녹차라떼',4200],['이곡라떼',4000],['고구마라떼',4200],['딸기라떼',4200],['달고나라떼',4200],['버블 흑당 라떼',4500]],
+   '티·에이드':[['복숭아 아이스티',3200],['레몬 아이스티',3200],['아샷추',3900],['꿀복숭아 플랫치노',0],['유자차',4200],['자몽차',4200],['레몬차',4200],['생강차',4200],['쌍화차',4200],['제주청귤 블라썸',4200],['석류 애플라임',4200],['자몽 네이블오렌지',4200],['샤인히비스커스',3900],['스프링캐모마일',3900],['퓨어페퍼민트',3900],['레몬에이드',4200],['자몽에이드',4200],['청포도에이드',4200]],
+   '스무디·프라페':[['꿀복숭아 플랫치노',4200],['망고 플랫치노',4200],['플레인 요거트 플랫치노',4200],['딸기 요거트 플랫치노',4500],['블루베리 요거트 플랫치노',4500],['초콜릿칩 플랫치노',4500],['민트초콜릿칩 플랫치노',4500],['커피 플랫치노',4200],['카라멜 플랫치노',4500],['오리진 쉐이크',4500],['초코쿠키 쉐이크',4700],['딸기 쉐이크',4700]],
+   '디저트·베이커리':[['허니카라멜 브레드',4900],['크로크무슈',4200],['플레인 베이글',0],['크림치즈 프레즐',0],['티라미수 케이크',0],['수플레 치즈케이크',0],['초코 티라미수',0],['마카롱',0],['구움과자/쿠키',0]]
+ })},
+ {label:'스타벅스',re:/스타벅스|starbucks/,menus:expandCatalog({
+   '커피':[['카페 아메리카노(Tall)',4500],['카페 라떼(Tall)',5000],['카푸치노(Tall)',5000],['카라멜 마키아또(Tall)',5900],['카페 모카(Tall)',5500],['화이트 초콜릿 모카(Tall)',5900],['스타벅스 돌체 라떼(Tall)',5900],['바닐라 스타벅스 더블 샷',5100],['플랫 화이트(Tall)',5600],['에스프레소',4000],['오늘의 커피(Tall)',4200],['디카페인 아메리카노(Tall)',4800]],
+   '콜드브루':[['콜드 브루(Tall)',4900],['돌체 콜드 브루(Tall)',6000],['바닐라 크림 콜드 브루(Tall)',5800],['오트 콜드 브루(Tall)',5800],['나이트로 콜드 브루(Tall)',6000]],
+   '라떼·논커피':[['제주 말차 라떼(Tall)',6100],['시그니처 초콜릿(Tall)',5700],['클래식 밀크티(Tall)',5900],['스팀 우유(Tall)',4100],['딸기 딜라이트 요거트 블렌디드',6300]],
+   '티·에이드':[['자몽 허니 블랙 티(Tall)',5700],['유자 민트 티(Tall)',5900],['제주 유기농 말차로 만든 라떼',0],['얼 그레이 티(Tall)',4500],['캐모마일 블렌드 티(Tall)',4500],['민트 블렌드 티(Tall)',4500],['히비스커스 블렌드 티(Tall)',4500],['잉글리쉬 브렉퍼스트 티(Tall)',4500],['쿨 라임 피지오(Tall)',5900],['피치 딸기 피지오(Tall)',5700],['딸기 아사이 레모네이드 리프레셔',5900]],
+   '스무디·프라페':[['자바 칩 프라푸치노(Tall)',6300],['카라멜 프라푸치노(Tall)',5900],['에스프레소 프라푸치노(Tall)',5500],['제주 말차 크림 프라푸치노(Tall)',6300],['초콜릿 크림 칩 프라푸치노(Tall)',6000],['화이트 초콜릿 모카 프라푸치노',6000],['망고 패션 티 블렌디드(Tall)',5400],['망고 바나나 블렌디드',6300]],
+   '디저트·베이커리':[['부드러운 생크림 카스텔라',4500],['클라우드 치즈 케이크',5500],['마스카포네 티라미수 케이크',5900],['진한 가나슈 9 레이어 케이크',5900],['베이컨 치즈 토스트',4900],['B.E.L.T. 샌드위치',5900],['치킨 베이컨 랩',6500],['블루베리 베이글',3300],['소금빵',0],['스콘',0]]
+ })},
+ {label:'투썸플레이스',re:/투썸|twosome/,menus:expandCatalog({
+   '커피':[['아메리카노(R)',4500],['카페라떼(R)',5000],['카푸치노(R)',5000],['바닐라 카페라떼(R)',5500],['카라멜 마키아또(R)',5900],['카페모카(R)',5500],['스페니쉬 연유 카페라떼(R)',5600],['롱블랙(R)',4500],['에스프레소',4000],['디카페인 아메리카노(R)',4800]],
+   '콜드브루':[['콜드브루(R)',4900],['콜드브루 라떼(R)',5400],['콜드브루 토닉(R)',5500]],
+   '라떼·논커피':[['초콜릿 라떼(R)',5200],['제주 말차 라떼(R)',5500],['로얄 밀크티(R)',5500],['고구마 라떼(R)',5200],['딸기 라떼(R)',5800]],
+   '티·에이드':[['허니 레몬티(R)',5500],['유자 레몬티(R)',5500],['자몽 시트러스 프라페/티',0],['TWG 1837 블랙티',5100],['TWG 크림카라멜',5100],['TWG 카모마일',5100],['TWG 프렌치 얼그레이',5100],['오렌지 자몽 주스',6000],['복숭아 아이스티',4800],['레몬 에이드',5500],['자몽 에이드',5500]],
+   '스무디·프라페':[['스트로베리 피치 프라페(R)',5800],['요거트 프라페(R)',5500],['카라멜 프라페(R)',5800],['모카칩 프라페(R)',5800],['로얄 밀크티 쉐이크(R)',6300],['초코 쉐이크(R)',5800],['바닐라 쉐이크(R)',5500],['망고 프라페(R)',5800]],
+   '디저트·베이커리':[['아이스박스',6500],['스트로베리 초콜릿 생크림(스초생) 피스',6700],['마스카포네 티라미수',6500],['뉴욕 치즈케이크',6300],['클래식 가토 쇼콜라',6300],['퀸즈 캐롯',6500],['벨지안 멜팅 가나슈',6500],['그릴드 치킨 샐러드/샌드위치',0],['크로크무슈',0],['마카롱',0]]
+ })},
+ {label:'매머드커피',re:/매머드|mammoth/,menus:expandCatalog({
+   '커피':[['아메리카노(M)',1600],['아메리카노(L)',2900],['꿀커피(M)',2200],['아몬드 아메리카노',2200],['헤이즐넛 커피',2200],['카페라떼(M)',2900],['꿀라떼(M)',3300],['바닐라라떼(M)',3300],['헤이즐넛라떼(M)',3300],['카라멜마끼아또(M)',3500],['카페모카(M)',3500],['연유라떼(M)',3700],['아인슈페너',3800],['디카페인 아메리카노',2400]],
+   '콜드브루':[['콜드브루(M)',3300],['콜드브루 라떼(M)',3800],['바닐라 콜드브루',4000]],
+   '라떼·논커피':[['초코라떼',3300],['그린티라떼',3500],['고구마라떼',3500],['미숫가루라떼',3300],['딸기라떼',3800],['로얄밀크티',3500],['타로라떼',3500]],
+   '티·에이드':[['복숭아 아이스티',2500],['아샷추',3300],['자몽에이드',3500],['레몬에이드',3500],['청포도에이드',3500],['유자차',3300],['자몽차',3300],['캐모마일',2500],['페퍼민트',2500],['얼그레이',2500]],
+   '스무디·프라페':[['플레인 요거트스무디',3800],['딸기 요거트스무디',4000],['망고 요거트스무디',4000],['쿠키앤크림 프라페',3900],['자바칩 프라페',3900],['그린티 프라페',3900]],
+   '디저트·베이커리':[['쿠키',0],['마들렌',0],['크로플',0],['소금빵',0],['케이크',0]]
+ })},
+ {label:'하삼동커피',re:/하삼동/,menus:expandCatalog({
+   '커피':[['아메리카노(HOT)',1500],['아이스 아메리카노',1800],['카페라떼',2900],['바닐라라떼',3400],['헤이즐넛라떼',3400],['돌체라떼',3700],['카라멜마끼아또',3500],['카페모카',3500],['히말라야 소금라떼',3800],['아인슈페너',3800],['디카페인 아메리카노',2500]],
+   '콜드브루':[['콜드브루',3300],['콜드브루 라떼',3800]],
+   '라떼·논커피':[['초코라떼',3300],['말차라떼',3500],['고구마라떼',3500],['딸기라떼',3800],['곡물라떼',3300],['밀크티라떼',3500]],
+   '티·에이드':[['복숭아 아이스티',2800],['아샷추',3500],['레몬에이드',3500],['자몽에이드',3500],['청포도에이드',3500],['유자차',3300],['자몽차',3300],['허브티(캐모마일/페퍼민트)',2500]],
+   '스무디·프라페':[['플레인 요거트스무디',3800],['딸기 요거트스무디',4000],['망고 요거트스무디',4000],['쿠키앤크림 프라페',3900],['민트초코 프라페',3900],['초코칩 프라페',3900]],
+   '디저트·베이커리':[['크로플',0],['소금빵',0],['마카롱',0],['케이크',0]]
+ })},
+ {label:'텐퍼센트커피',re:/텐퍼센트|tenpercent/,menus:expandCatalog({
+   '커피':[['아메리카노(다크/미디엄)',2000],['텐라떼',3400],['카페라떼',3200],['바닐라빈라떼',3700],['솔티드 밀크 카라멜',3900],['더티커피',3900],['아인슈페너',3900],['카페모카',3700],['헤이즐넛라떼',3600],['디카페인 아메리카노',2700]],
+   '라떼·논커피':[['말차라떼',3800],['발로나 초코라떼',3800],['딸기라떼',3900],['흑임자라떼',3900],['미숫가루라떼',3500],['얼그레이 밀크티',3800]],
+   '티·에이드':[['복숭아 아이스티',2800],['아샷추',3500],['레몬에이드',3600],['자몽에이드',3600],['청포도에이드',3600],['유자차',3500],['자몽차',3500],['허브티',3000]],
+   '스무디·프라페':[['플레인 요거트스무디',3900],['딸기 요거트스무디',4200],['망고 스무디',4200],['자바칩 프라페',4200],['말차 프라페',4200]],
+   '디저트·베이커리':[['휘낭시에',0],['스콘',0],['소금빵',0],['크로플',0],['쿠키',0]]
+ })},
+ {label:'할리스',re:/할리스|hollys/,menus:expandCatalog({
+   '커피':[['아메리카노(R)',4500],['카페라떼(R)',5000],['바닐라 딜라이트(R)',5800],['카라멜 마키아또(R)',5900],['카페모카(R)',5500],['리스트레또 딜라이트',5800],['카푸치노(R)',5000],['디카페인 아메리카노(R)',4800]],
+   '콜드브루':[['콜드브루(R)',4900],['콜드브루 딜라이트(R)',5900],['콜드브루 라떼(R)',5400]],
+   '라떼·논커피':[['리얼 벨지안 초코(R)',5500],['제주 말차 라떼(R)',5800],['고구마 라떼(R)',5500],['밀크티 라떼(R)',5500],['설향 딸기 라떼',6000]],
+   '티·에이드':[['복숭아 얼그레이',5300],['유자 캐모마일',5300],['제주 한라봉 감귤차',5500],['자몽 파인 스파클링',5800],['청포도 스파클링',5800],['복숭아 자두 스파클링',5800],['페퍼민트',4500],['얼그레이',4500]],
+   '스무디·프라페':[['민트초코칩 할리치노',5900],['다크초코칩 할리치노',5900],['제주 말차 할리치노',5900],['딸기 치즈케익 할리치노',6300],['망고 스무디',5800],['플레인 요거트 할리치노',5500]],
+   '디저트·베이커리':[['허니 바게트볼',6500],['뉴욕 치즈케이크',5900],['티라미수 라운드',6300],['딸기 생크림 케이크',0],['에그마요 샌드위치',0],['크로크무슈',0]]
+ })},
+ {label:'공차',re:/공차|gongcha/,menus:expandCatalog({
+   '티·에이드':[['블랙 밀크티+펄(L)',4700],['타로 밀크티+펄(L)',4700],['우롱 밀크티+코코넛(L)',4700],['자스민 그린 밀크티(L)',4500],['얼그레이 밀크티(L)',4500],['초콜릿 밀크티(L)',4700],['제주 그린 밀크티+펄(L)',5300],['브라운슈가 쥬얼리 밀크티(L)',5500],['블랙티(L)',4000],['우롱티(L)',4000],['자스민 그린티(L)',4000],['얼그레이티(L)',4000],['망고 요구르트+화이트펄(L)',5200],['청포도 그린티+알로에(L)',4700],['자몽 그린티(L)',4700],['패션후르츠 히비스커스(L)',4700]],
+   '스무디·프라페':[['초코쿠앤크 스무디+펄(L)',5500],['망고 스무디+펄(L)',5500],['딸기 쿠키 스무디+펄(L)',5700],['제주 그린티 스무디(L)',5700],['타로 스무디(L)',5500],['청포도 스무디(L)',5500]],
+   '커피':[['아메리카노(L)',3700],['카페라떼(L)',4200],['공차 슈페너',0],['얼그레이 아메리카노(L)',4200]],
+   '디저트·베이커리':[['미니 펄 케이크',0],['브리또/샌드위치',0],['쿠키/스콘',0]]
+ })},
+ {label:'파스쿠찌',re:/파스쿠찌|pascucci/,menus:expandCatalog({
+   '커피':[['아메리카노(R)',4500],['카페라떼(R)',5000],['카푸치노(R)',5000],['바닐라빈 라떼(R)',5600],['카라멜 라떼 마끼아또(R)',5800],['카페모카(R)',5500],['에스프레소 콘파나',4200],['디카페인 아메리카노(R)',4800]],
+   '콜드브루':[['콜드브루 아메리카노',4900],['콜드브루 라떼',5400]],
+   '라떼·논커피':[['그린티 라떼',5500],['초콜릿 라떼',5300],['고구마 라떼',5300],['딸기 라떼',5800],['오곡 라떼',5300]],
+   '티·에이드':[['복숭아 아이스티',4500],['자몽 에이드',5500],['레몬 에이드',5500],['청포도 에이드',5500],['유자차',5000],['허브티(캐모마일/페퍼민트/얼그레이)',4800]],
+   '스무디·프라페':[['자바칩 민트 그라니따',6300],['모카 콘파나 그라니따',6000],['딸기 그라니따',6300],['복숭아 그라니따',6000],['요거트 그라니따',5800],['젤라또(싱글/더블)',0]],
+   '디저트·베이커리':[['티라미수',6500],['치즈케이크',6200],['파니니(불고기/햄치즈)',0],['크로크무슈',0],['카스테라',0]]
+ })},
+ {label:'폴바셋',re:/폴바셋|폴 바셋|paulbassett/,menus:expandCatalog({
+   '커피':[['룽고(S)',4900],['아메리카노(S)',4700],['카페라떼(S)',5700],['아이스크림 라떼(S)',7000],['스페니쉬 라떼(S)',6300],['바닐라빈 카페라떼(S)',6300],['카푸치노(S)',5700],['플랫화이트',5500],['에스프레소',4200],['디카페인 룽고',5200]],
+   '콜드브루':[['콜드브루',5300],['콜드브루 라떼',6000]],
+   '라떼·논커피':[['제주 말차 라떼',6300],['발로나 초콜릿 라떼',6300],['밀크티 라떼',6300]],
+   '티·에이드':[['유자차',5500],['자몽차',5500],['오렌지 에이드',6000],['레몬 에이드',6000],['허브티',5300]],
+   '스무디·프라페':[['상하목장 밀크 아이스크림',4300],['밀크티 아이스크림',4300],['초콜릿 프라페',6500],['제주 말차 프라페',6500],['망고 바나나 프라페',6500]],
+   '디저트·베이커리':[['나타(에그타르트)',3000],['티라미수',0],['바스크 치즈케이크',0],['샌드위치',0]]
+ })},
+ {label:'카페봄봄',re:/카페봄봄|봄봄/,menus:expandCatalog({
+   '커피':[['아메리카노(HOT)',1800],['아이스 아메리카노',2000],['카페라떼',3000],['바닐라라떼',3500],['헤이즐넛라떼',3500],['카라멜마끼아또',3500],['카페모카',3500],['돌체라떼',3800],['폭탄카라멜마끼아또',0],['디카페인 아메리카노',2500]],
+   '콜드브루':[['콜드브루',3300],['콜드브루 라떼',3800]],
+   '라떼·논커피':[['초코라떼',3300],['녹차라떼',3500],['딸기라떼',3800],['고구마라떼',3500],['곡물라떼',3300],['쿠키초코라떼',3800]],
+   '티·에이드':[['복숭아 아이스티',2500],['아샷추',3500],['레몬에이드',3500],['자몽에이드',3500],['청포도에이드',3500],['유자차',3300],['허브티',2500]],
+   '스무디·프라페':[['플레인 요거트스무디',3800],['딸기 요거트스무디',4000],['망고 요거트스무디',4000],['쿠키프라페',3900],['민트초코프라페',3900],['자바칩프라페',3900]],
+   '디저트·베이커리':[['와플',0],['크로플',0],['마카롱',0],['쿠키',0]]
+ })},
+ {label:'바나프레소',re:/바나프레소|banapresso/,menus:expandCatalog({
+   '커피':[['아메리카노(HOT)',1800],['아이스 아메리카노',2000],['크리미라떼',3500],['카페라떼',3000],['바닐라라떼',3500],['헤이즐넛라떼',3500],['카라멜마끼아또',3500],['연유라떼',3700],['카페모카',3500],['시그니처 아메리카노',0],['디카페인 아메리카노',2500]],
+   '콜드브루':[['콜드브루',3300],['콜드브루 라떼',3800]],
+   '라떼·논커피':[['초코라떼',3300],['말차라떼',3500],['딸기라떼',3800],['고구마라떼',3500],['밀크티라떼',3500]],
+   '티·에이드':[['복숭아 아이스티',2800],['아샷추',3500],['레몬에이드',3500],['자몽에이드',3500],['청포도에이드',3500],['유자차',3300],['허브티',2800]],
+   '스무디·프라페':[['플레인 요거트스무디',3900],['딸기 요거트스무디',4200],['망고 스무디',4200],['초코칩 프라페',3900],['민트초코 프라페',3900]],
+   '디저트·베이커리':[['크로플',0],['소금빵',0],['마카롱',0],['쿠키',0]]
+ })},
+ {label:'감성커피',re:/감성커피/,menus:expandCatalog({
+   '커피':[['아메리카노(HOT)',1800],['아이스 아메리카노',2000],['카페라떼',3200],['바닐라라떼',3700],['헤이즐넛라떼',3700],['카라멜마끼아또',3700],['카페모카',3700],['연유라떼',3900],['디카페인 아메리카노',2700]],
+   '콜드브루':[['콜드브루',3500],['콜드브루 라떼',4000]],
+   '라떼·논커피':[['허쉬 초코라떼',3900],['말차라떼',3800],['딸기라떼',3900],['고구마라떼',3700],['곡물라떼',3500],['밀크티',3800]],
+   '티·에이드':[['복숭아 아이스티',3000],['아샷추',3700],['자몽에이드',3800],['레몬에이드',3800],['청포도에이드',3800],['유자차',3500],['허브티',3000]],
+   '스무디·프라페':[['플레인 요거트스무디',4000],['딸기 요거트스무디',4300],['망고 스무디',4300],['쿠키프라페',4200],['자바칩프라페',4200]],
+   '디저트·베이커리':[['와플',0],['크로플',0],['소금빵',0],['쿠키',0]]
+ })},
+ {label:'우지커피',re:/우지커피|oozy/,menus:expandCatalog({
+   '커피':[['아메리카노(딥/마일드)',2000],['카페라떼',3200],['딥카페라떼',3500],['바닐라라떼',3600],['헤이즐넛라떼',3600],['카라멜마끼아또',3600],['카페모카',3600],['연유라떼',3800],['아인슈페너',3900],['디카페인 아메리카노',2700]],
+   '콜드브루':[['콜드브루',3500],['콜드브루 라떼',4000]],
+   '라떼·논커피':[['초코라떼',3500],['말차라떼',3600],['딸기라떼',3800],['고구마라떼',3500],['흑당라떼',3600],['밀크티',3600]],
+   '티·에이드':[['복숭아 아이스티',2800],['아샷추',3500],['자몽에이드',3500],['레몬에이드',3500],['청포도에이드',3500],['유자차',3300],['허브티',2800]],
+   '스무디·프라페':[['플레인 요거트스무디',3900],['딸기 요거트스무디',4200],['망고 스무디',4200],['초코칩 프라페',3900]],
+   '디저트·베이커리':[['소금빵',0],['크로플',0],['휘낭시에',0],['쿠키',0]]
+ })}
+];
+// 개인 카페용 기본 메뉴(가격 정보 없음) — 원할 때 1클릭으로 넣거나 복붙으로 교체
+const GENERIC_CAFE_MENUS=expandCatalog({
+  '커피':[['아메리카노(HOT)',0],['아이스 아메리카노',0],['카페라떼',0],['바닐라라떼',0],['카라멜마끼아또',0],['카페모카',0],['카푸치노',0],['아인슈페너',0],['디카페인 아메리카노',0]],
+  '콜드브루':[['콜드브루',0],['콜드브루 라떼',0]],
+  '라떼·논커피':[['초코라떼',0],['말차/녹차라떼',0],['딸기라떼',0],['고구마라떼',0],['밀크티',0]],
+  '티·에이드':[['복숭아 아이스티',0],['아샷추',0],['자몽에이드',0],['레몬에이드',0],['청포도에이드',0],['유자차',0],['캐모마일',0],['페퍼민트',0],['얼그레이',0]],
+  '스무디·프라페':[['플레인 요거트스무디',0],['딸기 스무디',0],['망고 스무디',0],['초코 프라페',0]],
+  '디저트·베이커리':[['케이크',0],['쿠키',0],['크로플/와플',0],['소금빵/베이커리',0]]
+});
+const presetMatch=name=>{const n=String(name||'').replace(/\s/g,'').toLowerCase();return FRANCHISE.find(x=>x.re.test(n))||null};
+const presetFor=name=>{const f=presetMatch(name);return f?f.menus:null};
+async function fetchLiveMenus(shopInfo){
+  if(!MENU_API_URL)return null;
+  try{
+    const u=new URL(MENU_API_URL);
+    if(shopInfo&&shopInfo.kid)u.searchParams.set('kid',String(shopInfo.kid));
+    if(shopInfo&&shopInfo.name)u.searchParams.set('name',String(shopInfo.name));
+    if(shopInfo&&shopInfo.addr)u.searchParams.set('addr',String(shopInfo.addr));
+    const res=await fetch(u.toString(),{mode:'cors'});
+    if(!res.ok)return null;
+    const j=await res.json();
+    const arr=Array.isArray(j)?j:(j&&Array.isArray(j.menus)?j.menus:[]);
+    const cleaned=arr.map(m=>({name:String(m.name||'').trim().slice(0,30),price:Math.max(0,Number(String(m.price??'').replace(/[^\d]/g,''))||0),cat:(String(m.cat||m.category||'').trim())||catOf(m.name)})).filter(m=>m.name);
+    return cleaned.length?cleaned:null;
+  }catch(e){return null}
+}
+// 온라인 API → 브랜드 프리셋 순으로 메뉴를 자동 등록/보강해요. 기존 메뉴가 있어도 누락 메뉴·분류를 채워요.
+async function applyAutoMenus(sid,shopInfo,existingMenus){
+  const name=typeof shopInfo==='string'?shopInfo:(shopInfo&&shopInfo.name)||'';
+  const live=await fetchLiveMenus(typeof shopInfo==='object'?shopInfo:{name});
+  const list=live||presetFor(name);
+  if(!list||!list.length)return{added:0,source:''};
+  const ex=existingMenus||(await DB.get('shops/'+sid+'/menus'))||{};
+  const byName=new Map();
+  Object.entries(ex).forEach(([id,m])=>{if(m&&m.name)byName.set(m.name.trim().toLowerCase(),{id,m})});
+  const up={};let added=0,updated=0;
+  list.forEach((item,i)=>{
+    const k=item.name.trim().toLowerCase();
+    const hit=byName.get(k);
+    if(hit){if(!hit.m.cat&&item.cat){up['menus/'+hit.id+'/cat']=item.cat;updated++}return}
+    up['menus/'+rid(6)]={name:item.name,price:Number(item.price)||0,cat:item.cat||catOf(item.name),t:now()+i,ref:!live};
+    added++;
+  });
+  if(added||updated)await DB.update('shops/'+sid,up);
+  return{added,updated,source:live?'live':'preset'};
+}
+async function applyPreset(sid,name,kid){const r=await applyAutoMenus(sid,{name,kid});return r.added}
 // 네이버 지도/플레이스 주소에서 가게 번호만 뽑아요
 const naverId=t=>{t=String(t||'').trim();if(/^\d{5,}$/.test(t))return t;const m=t.match(/(?:place|restaurant|cafe|hospital|beauty|hairshop|accommodation)\/(\d{5,})/)||t.match(/[?&]id=(\d{5,})/);return m?m[1]:''};
 const naverShort=t=>{const m=String(t||'').trim().match(/^https:\/\/naver\.me\/[\w-]+\/?$/);return m?m[0]:''};
 const naverMenuUrl=id=>'https://pcmap.place.naver.com/restaurant/'+id+'/menu/list';
 const eff=m=>m.dp>0?m.dp:m.price;
 const isClosed=r=>!!(r.closed||(r.deadline&&now()>r.deadline));
+function detectCatHeader(line){
+  const s=String(line||'').replace(/[\[\]()<>•·\-=★☆■□▶►]/g,'').replace(/\d+$/,'').trim();
+  if(!s||s.length>18)return '';
+  if(/^(커피|coffee|에스프레소|espresso)$/i.test(s))return '커피';
+  if(/^(콜드브루|cold\s*brew|더치|더치커피)$/i.test(s))return '콜드브루';
+  if(/^(라떼|논커피|non[\s-]*coffee|음료|베버리지|beverage|라떼·논커피)$/i.test(s))return '라떼·논커피';
+  if(/^(티|tea|에이드|ade|주스|juice|티·에이드|티&에이드|차)$/i.test(s))return '티·에이드';
+  if(/^(스무디|프라페|블렌디드|쉐이크|프라푸치노|플랫치노|스무디·프라페|스무디&프라페|음료\/스무디)$/i.test(s))return '스무디·프라페';
+  if(/^(디저트|베이커리|케이크|빵|푸드|food|dessert|bakery|디저트·베이커리|사이드)$/i.test(s))return '디저트·베이커리';
+  return '';
+}
 function parseMenus(text){text=String(text||'').trim();if(!text)return{menus:[]};
   if(/^[\[{]/.test(text)){try{const j=JSON.parse(text);const arr=Array.isArray(j)?j:(j.menus||[]);
-    return{name:j.name,link:j.link,menus:arr.map(m=>({name:String(m.name||'').trim().slice(0,30),price:Number(String(m.price).replace(/[^\d]/g,''))||0})).filter(m=>m.name)}}catch(e){}}
-  const menus=[];text.split(/\r?\n/).forEach(line=>{line=line.trim();if(!line)return;const m=line.match(/^(.*?)[\s,:\t·]*(\d[\d,]*)\s*원?\s*$/);if(m&&m[1].trim())menus.push({name:m[1].trim().slice(0,30),price:Number(m[2].replace(/,/g,''))})});
-  // 네이버 메뉴 화면을 그대로 복사한 글(이름 줄, 설명 줄, 가격 줄)도 읽어요
-  const alt=[],skip=/^(대표|인기|추천|사진|new|best|품절|신메뉴|이벤트|메뉴(\s*\d+)?|더보기|접기|\+|원|\d+)$/i;let buf=[];
-  text.split(/\r?\n/).forEach(line=>{line=line.trim();if(!line)return;const p=line.match(/^(?:가격\s*)?(\d[\d,]*)\s*원$/);
-    if(p){if(buf.length)alt.push({name:buf[0].slice(0,30),price:Number(p[1].replace(/,/g,''))});buf=[]}else if(!skip.test(line))buf.push(line)});
-  const seen=new Set(),best=(alt.length>menus.length?alt:menus).filter(m=>m.price>0&&!seen.has(m.name)&&seen.add(m.name));
+    return{name:j.name,link:j.link,menus:arr.map(m=>({name:String(m.name||'').trim().slice(0,30),price:Number(String(m.price??'').replace(/[^\d]/g,''))||0,cat:String(m.cat||m.category||'').trim()||catOf(m.name)})).filter(m=>m.name)}}catch(e){}}
+  const lines=text.split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
+  const menus=[];let curCat='';
+  lines.forEach(line=>{
+    const ch=detectCatHeader(line);if(ch){curCat=ch;return}
+    const m=line.match(/^(.*?)[\s,:\t·]+(\d[\d,]*)\s*원?\s*$/);
+    if(m&&m[1].trim()){menus.push({name:m[1].trim().slice(0,30),price:Number(m[2].replace(/,/g,'')),cat:curCat||catOf(m[1])});return}
+    const np=line.match(/^(.*?)[\s,:\t·]+(가격\s*문의|변동|시세|정보\s*없음|가격\s*미정)\s*$/);
+    if(np&&np[1].trim()){menus.push({name:np[1].trim().slice(0,30),price:0,cat:curCat||catOf(np[1])})}
+  });
+  // 네이버·카카오 메뉴 화면을 그대로 복사한 글(카테고리, 이름 줄, 설명 줄, 가격 줄/가격문의)도 읽어요
+  const alt=[],skip=/^(대표|인기|추천|사진|new|best|품절|신메뉴|이벤트|메뉴(\s*\d+)?|더보기|접기|펼치기|주문|배달|포장|\+|원|\d+)$/i;
+  let buf=[],altCat='';
+  lines.forEach(line=>{
+    const ch=detectCatHeader(line);if(ch){altCat=ch;buf=[];return}
+    const p=line.match(/^(?:가격\s*)?(\d[\d,]*)\s*원$/);
+    const noP=/^(가격\s*문의|변동|시세|정보\s*없음|가격\s*미정)$/.test(line);
+    if(p||noP){if(buf.length)alt.push({name:buf[0].slice(0,30),price:p?Number(p[1].replace(/,/g,'')):0,cat:altCat||catOf(buf[0])});buf=[]}
+    else if(!skip.test(line))buf.push(line);
+  });
+  let chosen=alt.length>menus.length?alt:menus;
+  // 가격 없이 메뉴 이름만 줄바꿈으로 붙여 넣은 경우도 가격 0("정보 없음")으로 인식
+  if(!chosen.length){
+    let cCat='';
+    lines.forEach(line=>{
+      const ch=detectCatHeader(line);if(ch){cCat=ch;return}
+      if(!skip.test(line)&&line.length>=2&&line.length<=30)chosen.push({name:line,price:0,cat:cCat||catOf(line)});
+    });
+  }
+  const seen=new Set(),best=chosen.filter(m=>m.name&&!seen.has(m.name.toLowerCase())&&seen.add(m.name.toLowerCase()));
   return{menus:best}}
 function pickImport(shopId,shop,r,done){
   const have=new Set(menusOf(shop).map(m=>m.name.toLowerCase()));
-  const rows=r.menus.map((m,i)=>({...m,i,dup:have.has(m.name.toLowerCase())}));
+  const rows=r.menus.map((m,i)=>({...m,cat:m.cat||catOf(m.name),i,dup:have.has(m.name.toLowerCase())}));
   const sel=new Set(rows.filter(x=>!x.dup).map(x=>x.i));
-  openModal('<h3>가져온 메뉴 · 보여줄 메뉴 고르기</h3><p class="muted" style="margin:0 0 6px;font-size:14px">'+rows.length+'개를 찾았어요. 방에 보여줄 메뉴만 체크하세요.</p>'
+  openModal('<h3>가져온 메뉴 · 보여줄 메뉴 고르기</h3><p class="muted" style="margin:0 0 6px;font-size:14px">'+rows.length+'개를 찾았어요. 종류별로 자동 분류되며 가격 없는 메뉴는 "정보 없음"으로 들어가요.</p>'
    +'<div class="row"><input id="pq" placeholder="메뉴 검색 (예: 딸기)" autocomplete="off"></div>'
    +'<div class="acts" style="margin:8px 0"><button class="btn sm" id="pa">모두 선택</button><button class="btn sm" id="pn">모두 해제</button><button class="btn sm" id="pf">검색된 것만 선택</button></div>'
    +'<div id="pl" class="pickl"></div><div class="acts" style="margin-top:10px"><button class="btn" id="px">취소</button><button class="btn primary" id="po"></button></div>');
-  const shown=()=>{const q=($('#pq').value||'').trim().toLowerCase();return rows.filter(x=>!q||x.name.toLowerCase().includes(q))};
-  const draw=()=>{$('#pl').innerHTML=shown().map(x=>'<label class="pk"><input type="checkbox" data-i="'+x.i+'" '+(sel.has(x.i)?'checked':'')+'><span>'+esc(x.name)+(x.dup?' <small>(이미 있음)</small>':'')+'</span><b>'+won(x.price)+'</b></label>').join('')||'<p class="muted">검색 결과가 없어요</p>';
+  const shown=()=>{const q=($('#pq').value||'').trim().toLowerCase();return rows.filter(x=>!q||x.name.toLowerCase().includes(q)||x.cat.toLowerCase().includes(q))};
+  const draw=()=>{$('#pl').innerHTML=shown().map(x=>'<label class="pk"><input type="checkbox" data-i="'+x.i+'" '+(sel.has(x.i)?'checked':'')+'><span><small>['+esc(x.cat)+']</small> '+esc(x.name)+(x.dup?' <small>(이미 있음)</small>':'')+'</span><b>'+ptx(x.price)+'</b></label>').join('')||'<p class="muted">검색 결과가 없어요</p>';
     $('#po').textContent='선택한 '+[...sel].filter(i=>!rows[i].dup).length+'개 넣기'};
   draw();$('#pq').oninput=draw;$('#px').onclick=closeModal;
   $('#pl').onchange=e=>{const c=e.target.closest('[data-i]');if(!c)return;c.checked?sel.add(+c.dataset.i):sel.delete(+c.dataset.i);draw()};
   $('#pa').onclick=()=>{rows.forEach(x=>{if(!x.dup)sel.add(x.i)});draw()};$('#pn').onclick=()=>{sel.clear();draw()};
   $('#pf').onclick=()=>{sel.clear();shown().forEach(x=>{if(!x.dup)sel.add(x.i)});draw()};
-  $('#po').onclick=async()=>{const up={};let n=0;rows.forEach(x=>{if(sel.has(x.i)&&!x.dup){up['menus/'+rid(6)]={name:x.name,price:x.price,t:now()+x.i};n++}});
+  $('#po').onclick=async()=>{const up={};let n=0;rows.forEach(x=>{if(sel.has(x.i)&&!x.dup){up['menus/'+rid(6)]={name:x.name,price:x.price,cat:x.cat||catOf(x.name),t:now()+x.i};n++}});
     if(!n){toast('넣을 메뉴를 체크해 주세요');return}
     if(!shop.name&&r.name)up.name=r.name;if(!shop.link&&safeUrl(r.link))up.link=r.link;
     await DB.update('shops/'+shopId,up);closeModal();toast(n+'개 넣었어요');if(done)done()}}
@@ -292,10 +546,12 @@ function editRoomModal(code,room,done){
 function nearbySwitch(code,room){openNearby(async it=>{
   const shops=(await DB.get('shops'))||{};const kid=kakaoId(it.url);const have=Object.entries(shops).find(([id,x])=>(x.name||'').trim()===it.name.trim()&&(!kid||!x.kid||x.kid===kid));
   let id,name=it.name.slice(0,40),link=kid?'':safeUrl(it.url);
-  if(have){id=have[0];link=have[1].link||link;if(kid&&have[1].kid!==kid)await DB.update('shops/'+id,{kid})}else{id=rid(8);await DB.set('shops/'+id,{name,link,kid:kid||null,updatedAt:now()})}
-  const cur=have?have[1]:{menus:{}};let n=menusOf(cur).length;if(!n)n=await applyPreset(id,name)||0;
+  if(have){id=have[0];link=have[1].link||link;if(kid&&have[1].kid!==kid)await DB.update('shops/'+id,{kid,addr:it.addr||have[1].addr||null})}else{id=rid(8);await DB.set('shops/'+id,{name,link,kid:kid||null,addr:it.addr||null,updatedAt:now()})}
+  const cur=have?have[1]:{menus:{}};const res=await applyAutoMenus(id,{name,kid,addr:it.addr},cur.menus);
+  const totalN=menusOf(cur).length+res.added;
   await DB.update('rooms/'+code,{shopId:id,shopName:name,shopLink:link});
-  if(n){toast('가게를 '+name+'(으)로 바꿨어요')}else{toast('가게를 바꿨어요. 메뉴를 넣어 주세요');location.hash='#/shop/'+id}})}
+  if(totalN){toast(res.added?'가게를 '+name+'(으)로 바꾸고 메뉴 '+res.added+'개를 자동 등록했어요':'가게를 '+name+'(으)로 바꿨어요')}
+  else{toast('가게를 바꿨어요. 메뉴판에서 메뉴를 넣어 주세요');location.hash='#/shop/'+id}})}
 async function switchShopModal(code,room){
   const shops=(await DB.get('shops'))||{};const arr=Object.entries(shops).map(([id,s])=>({id,...s})).sort((a,b)=>(a.name||'').localeCompare(b.name||'','ko'));
   const n=Object.keys(room.orders||{}).length;
@@ -312,9 +568,9 @@ async function switchShopModal(code,room){
   $('#swo').onclick=async()=>{let id=sel.value,name='',link='',nid=null,nurl=null;
     if(id==='__new'){name=$('#swa').value.trim();if(!name){toast('가게 이름을 써 주세요');return}link=$('#swb').value.trim();if(link&&!safeUrl(link)){toast('링크는 https:// 로 시작해야 해요');return}
       const raw=$('#swc').value.trim();nid=naverId(raw)||null;nurl=nid?null:(naverShort(raw)||null);if(raw&&!nid&&!nurl){toast('네이버 지도 링크가 아니에요');return}
-      id=rid(8);await DB.set('shops/'+id,{name,link,nid,nurl,updatedAt:now()});const have=await applyPreset(id,name);
-      if(!have){closeModal();await DB.update('rooms/'+code,{shopId:id,shopName:name,shopLink:link});toast('가게를 바꿨어요. 메뉴를 넣어 주세요');location.hash='#/shop/'+id;return}}
-    else{const x=shops[id];if(!x)return;name=x.name;link=x.link||''}
+      id=rid(8);await DB.set('shops/'+id,{name,link,nid,nurl,updatedAt:now()});const res=await applyAutoMenus(id,{name});
+      if(!res.added){closeModal();await DB.update('rooms/'+code,{shopId:id,shopName:name,shopLink:link});toast('가게를 바꿨어요. 메뉴를 넣어 주세요');location.hash='#/shop/'+id;return}}
+    else{const x=shops[id];if(!x)return;name=x.name;link=x.link||'';await applyAutoMenus(id,x,x.menus)}
     await DB.update('rooms/'+code,{shopId:id,shopName:name,shopLink:link});closeModal();toast('가게를 바꿨어요')}}
 const adminHash=p=>{let h1=0xdeadbeef,h2=0x41c6ce57;const t='mwo|'+p;for(let i=0;i<t.length;i++){const c=t.charCodeAt(i);h1=Math.imul(h1^c,2654435761);h2=Math.imul(h2^c,1597334677)}
   h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);return String(4294967296*(2097151&h2)+(h1>>>0))};
@@ -444,44 +700,63 @@ async function viewShops(){
   $('#nbo').onclick=()=>openNearby(async it=>{
     const have=arr.find(s=>(s.name||'').trim()===it.name.trim());
     if(have){toast('이미 등록된 가게예요');location.hash='#/shop/'+have.id;return}
-    const sid=rid(8);await DB.set('shops/'+sid,{name:it.name.slice(0,40),link:kakaoId(it.url)?'':safeUrl(it.url),kid:kakaoId(it.url),updatedAt:now()});const pn=await applyPreset(sid,it.name);toast(pn?'등록하고 기본 메뉴 '+pn+'개를 넣었어요':'등록했어요. 메뉴를 넣어 주세요');location.hash='#/shop/'+sid})}
+    const sid=rid(8),kid=kakaoId(it.url);await DB.set('shops/'+sid,{name:it.name.slice(0,40),link:kid?'':safeUrl(it.url),kid:kid||null,addr:it.addr||null,updatedAt:now()});const res=await applyAutoMenus(sid,{name:it.name,kid,addr:it.addr});toast(res.added?'등록하고 종류별 메뉴 '+res.added+'개를 자동 등록했어요':'등록했어요. 메뉴를 넣어 주세요');location.hash='#/shop/'+sid})}
 
 async function viewShop(id){
   const t=navTok;const isNew=id==='new';
   let shop=isNew?{name:'',link:'',menus:{}}:await DB.get('shops/'+id);if(t!==navTok)return;
   if(!shop){shell('<div class="card">없는 가게예요.</div>',{back:'#/shops'});return}
-  if(!isNew&&!menusOf(shop).length&&presetFor(shop.name)){await applyPreset(id,shop.name);shop=(await DB.get('shops/'+id))||shop;if(t!==navTok)return;toast('기본 메뉴를 넣었어요. 가격을 확인해 주세요')}
+  if(!isNew&&!menusOf(shop).length&&(MENU_API_URL||presetFor(shop.name))){const res=await applyAutoMenus(id,shop,shop.menus);if(res.added){shop=(await DB.get('shops/'+id))||shop;if(t!==navTok)return;toast('종류별 메뉴 '+res.added+'개를 자동으로 채웠어요')}}
   draw();
   function draw(){
-    const ms=menusOf(shop),lk=safeUrl(shop.link);
-    const notes=(ms.some(m=>m.ref)?'<p class="muted" style="margin:0 0 8px;font-size:14px">노란 "참고가" 메뉴예요. 매장·배달앱 가격과 다를 수 있으니 확인해서 고쳐 주세요. 고치면 표시가 없어져요.</p>':'')
-      +'';
-    shell('<h2>'+(isNew?'새 가게 등록':'가게 정보')+'</h2><div class="card"><label for="sn">가게 이름</label><input id="sn" maxlength="40" value="'+esc(shop.name)+'" placeholder="예: 맛나분식">'
+    const ms=menusOf(shop),groups=groupMenusByCat(ms),lk=safeUrl(shop.link);
+    const notes=(ms.some(m=>m.ref)?'<p class="muted" style="margin:0 0 8px;font-size:14px">노란 "참고가" 메뉴예요. 가격을 비워 두면 "정보 없음"으로 표시돼요. 고치면 표시가 없어져요.</p>':'');
+    const brand=presetMatch(shop.name);
+    shell('<h2>'+(isNew?'새 가게 등록':'가게 정보')+'</h2><div class="card"><label for="sn">가게 이름</label><input id="sn" maxlength="40" value="'+esc(shop.name)+'" placeholder="예: 메가MGC커피">'
      +'<label for="sl">배달앱 링크 (없어도 돼요)</label><input id="sl" value="'+esc(shop.link||'')+'" placeholder="https://..."><input id="sm" type="hidden" value="'+esc(shop.nid?naverMenuUrl(shop.nid):(shop.nurl||''))+'"><div style="margin-top:12px"><button class="btn primary" id="ss">'+(isNew?'등록하기':'저장')+'</button></div></div>'
      +(isNew?'<p class="muted">가게를 등록한 뒤에 메뉴를 넣을 수 있어요.</p>':
-      '<button class="btn primary big" id="auto">✨ 메뉴 자동 채우기</button><p class="muted" style="margin:4px 0 12px;font-size:13px;text-align:center">'+(presetFor(shop.name)?'이 브랜드 메뉴를 한 번에 넣어요. 가격 모르는 메뉴는 "가격 미정"으로 들어가고, 주문 뒤 수합자가 한 번만 채우면 돼요.':'이 가게는 아직 자동 메뉴가 없어요. 눌러서 방법을 확인하세요.')+'</p>'
-      +'<div class="card"><h3>메뉴 ('+ms.length+')</h3>'+notes+'<p class="muted" style="margin:0 0 6px;font-size:13px">배달가를 넣으면 주문할 때 배달가로 계산해요. 비워 두면 매장가로 계산해요.</p><div id="ml">'+ms.map(m=>'<div class="mrow" data-mid="'+m.id+'"><input class="mn" maxlength="30" value="'+esc(m.name)+'" aria-label="메뉴 이름"><input class="mp" type="number" inputmode="numeric" value="'+m.price+'" aria-label="매장가"'+(m.ref?' style="background:#FFF6D6"':'')+' placeholder="매장가"><input class="md" type="number" inputmode="numeric" value="'+(m.dp||'')+'" aria-label="배달가" placeholder="배달가"><button class="btn sm danger" data-del>삭제</button></div>').join('')+'</div>'
-      +'<div class="mrow"><input id="an" maxlength="30" placeholder="새 메뉴 이름"><input id="ap" type="number" inputmode="numeric" placeholder="매장가"><input id="ad" type="number" inputmode="numeric" placeholder="배달가"><button class="btn sm" id="aa">추가</button></div></div>'
-      +'<details class="more"><summary>다른 방법: 메뉴 글 붙여넣기</summary><div class="card"><h3>메뉴 한꺼번에 넣기</h3><p class="muted" style="margin:0 0 6px;font-size:14px">네이버·카카오맵의 "메뉴" 화면에서 글을 길게 눌러 <b>전체 선택 → 복사</b>한 뒤 여기에 붙여 넣으세요. 읽어 와서 <b>보여줄 메뉴만 골라</b> 넣을 수 있어요. ("이름 가격" 줄이나 JSON도 돼요)</p><textarea id="bt" placeholder="김치찌개 9000&#10;제육덮밥 9500"></textarea><div style="margin-top:8px"><button class="btn primary" id="bb">메뉴 읽어 오기</button></div></div></details>'
+      '<button class="btn primary big" id="auto">✨ 종류별 전체 메뉴 자동 채우기</button><p class="muted" style="margin:4px 0 12px;font-size:13px;text-align:center">'+(brand?esc(brand.label)+' 전체 메뉴('+brand.menus.length+'개)를 종류별로 한 번에 넣어요. 가격 모르는 메뉴는 "정보 없음"으로 들어가요.':'개인 카페는 기본 카페 메뉴를 넣거나 네이버·카카오 메뉴판을 복사해 한꺼번에 넣을 수 있어요.')+'</p>'
+      +'<div class="card"><h3>메뉴 ('+ms.length+'개 · '+groups.length+'개 종류)</h3>'+notes+'<p class="muted" style="margin:0 0 8px;font-size:13px">빠진 메뉴는 맨 아래에서 바로 추가할 수 있어요. 매장가를 비우면 "정보 없음"으로 표시돼요.</p><div id="ml">'
+      +groups.map(g=>'<div class="cathead"><span>'+(CAT_ICON[g.cat]||'🍽')+' '+esc(g.cat)+'</span><small>'+g.items.length+'개</small></div>'
+        +g.items.map(m=>'<div class="mrow" data-mid="'+m.id+'"><select class="mc" aria-label="종류">'+catOptions(m.cat)+'</select><input class="mn" maxlength="30" value="'+esc(m.name)+'" aria-label="메뉴 이름"><input class="mp" type="number" inputmode="numeric" value="'+(m.price||'')+'" aria-label="매장가"'+(m.ref?' style="background:#FFF6D6"':'')+' placeholder="정보 없음"><input class="md" type="number" inputmode="numeric" value="'+(m.dp||'')+'" aria-label="배달가" placeholder="배달가"><button class="btn sm danger" data-del>삭제</button></div>').join('')).join('')
+      +'</div>'
+      +'<div class="cathead" style="margin-top:14px"><span>＋ 빠진 메뉴 직접 추가</span></div>'
+      +'<div class="mrow"><select id="ac" class="mc" aria-label="종류">'+catOptions('커피')+'</select><input id="an" class="mn" maxlength="30" placeholder="새 메뉴 이름"><input id="ap" type="number" inputmode="numeric" placeholder="가격(비우면 정보 없음)"><input id="ad" type="number" inputmode="numeric" placeholder="배달가"><button class="btn sm primary" id="aa">추가</button></div></div>'
+      +'<details class="more"><summary>다른 방법: 메뉴 글 붙여넣기 (네이버·카카오맵)</summary><div class="card"><h3>메뉴 한꺼번에 넣기</h3><p class="muted" style="margin:0 0 6px;font-size:14px">네이버·카카오맵의 "메뉴" 화면에서 글을 길게 눌러 <b>전체 선택 → 복사</b>한 뒤 여기에 붙여 넣으세요. 종류별로 자동 분류되고 가격 없는 메뉴는 "정보 없음"으로 들어가요.</p><textarea id="bt" placeholder="커피&#10;아메리카노 4500&#10;시그니처 라떼 가격문의"></textarea><div style="margin-top:8px"><button class="btn primary" id="bb">메뉴 읽어 오기</button></div></div></details>'
       +'<button class="btn danger" id="ds">이 가게 삭제</button>'),{back:'#/shops'});
     $('#ss').onclick=async()=>{const name=$('#sn').value.trim();if(!name){toast('가게 이름을 써 주세요');return}
       const link=$('#sl').value.trim();if(link&&!safeUrl(link)){toast('링크는 https:// 로 시작해야 해요');return}
       const nraw=$('#sm').value.trim(),nid=naverId(nraw),nurl=nid?'':naverShort(nraw);if(nraw&&!nid&&!nurl){toast('네이버 지도 링크가 아니에요');return}
-      const sid=isNew?rid(8):id;await DB.update('shops/'+sid,{name,link,nid:nid||null,nurl:nurl||null,updatedAt:now()});if(isNew)await applyPreset(sid,name);toast('저장했어요');
+      const sid=isNew?rid(8):id;await DB.update('shops/'+sid,{name,link,nid:nid||null,nurl:nurl||null,updatedAt:now()});if(isNew)await applyAutoMenus(sid,{name});toast('저장했어요');
       if(isNew)location.hash='#/shop/'+sid;else{shop.name=name;shop.link=link;shop.nid=nid||null;shop.nurl=nurl||null}};
     if(isNew)return;
-    $('#auto').onclick=async()=>{const p=presetFor(shop.name);
-      if(!p){openModal('<h3>자동 메뉴가 아직 없는 가게예요</h3><p style="margin:0 0 8px">개인 가게는 메뉴 자료가 공개돼 있지 않아서 앱이 혼자 가져올 수 없어요.</p><p style="margin:0 0 8px"><b>가장 쉬운 방법</b>: 메뉴판 사진(또는 배달앱 메뉴 캡처)을 <b>Claude 대화창</b>에 보내 주세요. 제가 읽어서 이 가게 메뉴로 넣어 드려요. 한 번 넣으면 계속 써요.</p><p class="muted" style="margin:0 0 8px;font-size:14px">급할 땐 메뉴 없이 방을 열어도 돼요. 주문하는 사람이 "메뉴 추가하기"로 이름만 적고, 가격은 수합자가 나중에 한 번 채우면 돼요.</p><div class="acts"><a class="btn" target="_blank" rel="noopener noreferrer" href="https://search.naver.com/search.naver?query='+encodeURIComponent(shop.name+' 메뉴')+'">메뉴판 찾아보기 ↗</a><button class="btn primary" id="mx">확인</button></div>');$('#mx').onclick=closeModal;return}
-      const have=new Set(menusOf(shop).map(m=>m.name.toLowerCase()));const up={};let n=0;
-      p.forEach((m,i)=>{if(have.has(m[0].toLowerCase()))return;up['menus/'+rid(6)]={name:m[0],price:m[1],t:now()+i,ref:true};n++});
-      if(!n){toast('이미 다 들어 있어요');return}await DB.update('shops/'+id,up);toast(n+'개 넣었어요');reload()};
+    let acManual=false;
+    $('#ac').onchange=()=>{acManual=true};
+    $('#an').oninput=()=>{if(!acManual)$('#ac').value=catOf($('#an').value)};
+    $('#auto').onclick=async()=>{
+      const res=await applyAutoMenus(id,shop,shop.menus);
+      if(res.added||res.updated){toast(res.added?'종류별 메뉴 '+res.added+'개를 자동으로 채웠어요':'기존 메뉴 분류를 정리했어요');reload();return}
+      if(presetFor(shop.name)){toast('이미 전체 메뉴가 다 들어 있어요');return}
+      openModal('<h3>개인 가게 메뉴 채우기</h3><p style="margin:0 0 8px">개인 카페·음식점은 지도 사이트 보안 정책(CORS) 때문에 앱 혼자 메뉴를 읽어올 수 없어요.</p>'
+        +'<p style="margin:0 0 8px"><b>방법 ①</b> 아래 <b>기본 카페 메뉴 넣기</b>를 누르면 커피·라떼·티·에이드·스무디·디저트가 종류별로 바로 들어가고, 빠진 메뉴만 1~2개 추가하면 돼요. (가격은 "정보 없음")</p>'
+        +'<p class="muted" style="margin:0 0 10px;font-size:14px"><b>방법 ②</b> 아래 "메뉴판 찾아보기"에서 메뉴 글을 복사해 "메뉴 글 붙여넣기"에 넣으면 종류별로 자동 등록돼요.</p>'
+        +'<button class="btn primary big" id="mgc">☕ 기본 카페 메뉴 넣기 (가격 정보 없음)</button>'
+        +'<div class="acts" style="margin-top:8px"><a class="btn" target="_blank" rel="noopener noreferrer" href="https://search.naver.com/search.naver?query='+encodeURIComponent(shop.name+' 메뉴')+'">메뉴판 찾아보기 ↗</a><button class="btn" id="mx">닫기</button></div>');
+      $('#mx').onclick=closeModal;
+      $('#mgc').onclick=async()=>{
+        const have=new Set(menusOf(shop).map(m=>m.name.toLowerCase()));const up={};let n=0;
+        GENERIC_CAFE_MENUS.forEach((m,i)=>{if(have.has(m.name.toLowerCase()))return;up['menus/'+rid(6)]={name:m.name,price:0,cat:m.cat,t:now()+i,ref:true};n++});
+        if(n)await DB.update('shops/'+id,up);
+        closeModal();toast(n?'기본 카페 메뉴 '+n+'개를 넣었어요':'이미 기본 메뉴가 들어 있어요');reload()}};
     const reload=async()=>{shop=await DB.get('shops/'+id)||shop;draw()};
     $('#ml').addEventListener('change',async e=>{const row=e.target.closest('[data-mid]');if(!row)return;const name=row.querySelector('.mn').value.trim();if(!name){toast('이름을 비울 수 없어요');return}
-      await DB.update('shops/'+id+'/menus/'+row.dataset.mid,{name,price:Math.max(0,Number(row.querySelector('.mp').value)||0),dp:Math.max(0,Number(row.querySelector('.md').value)||0)||null,ref:null});toast('고쳤어요')});
+      const cat=row.querySelector('.mc').value||catOf(name);
+      await DB.update('shops/'+id+'/menus/'+row.dataset.mid,{name,cat,price:Math.max(0,Number(row.querySelector('.mp').value)||0),dp:Math.max(0,Number(row.querySelector('.md').value)||0)||null,ref:null});toast('고쳤어요')});
     $('#ml').addEventListener('click',async e=>{if(!e.target.closest('[data-del]'))return;const row=e.target.closest('[data-mid]');if(!confirm('이 메뉴를 지울까요?'))return;await DB.remove('shops/'+id+'/menus/'+row.dataset.mid);reload()});
     $('#aa').onclick=async()=>{const name=$('#an').value.trim();if(!name){toast('메뉴 이름을 써 주세요');return}
-      await DB.set('shops/'+id+'/menus/'+rid(6),{name,price:Math.max(0,Number($('#ap').value)||0),dp:Math.max(0,Number($('#ad').value)||0)||null,t:now()});reload()};
-    $('#bb').onclick=()=>{const r=parseMenus($('#bt').value);if(!r.menus.length){toast('읽을 수 있는 메뉴가 없어요. 메뉴 이름과 가격이 같이 복사됐는지 봐 주세요');return}
+      const cat=$('#ac').value||catOf(name);
+      await DB.set('shops/'+id+'/menus/'+rid(6),{name,cat,price:Math.max(0,Number($('#ap').value)||0),dp:Math.max(0,Number($('#ad').value)||0)||null,t:now()});reload()};
+    $('#bb').onclick=()=>{const r=parseMenus($('#bt').value);if(!r.menus.length){toast('읽을 수 있는 메뉴가 없어요. 메뉴 이름이나 가격을 복사해 넣어 주세요');return}
       pickImport(id,shop,r,reload)};
     $('#ds').onclick=async()=>{if(!confirm('가게와 메뉴를 모두 지울까요? (이미 열린 방은 그대로 남아요)'))return;await DB.remove('shops/'+id);location.hash='#/shops'}}}
 
@@ -499,11 +774,12 @@ async function viewNew(){
    +'<label for="pn">방 비밀번호 (숫자 4자리, 자동으로 정해져요)</label><input id="pn" maxlength="4" inputmode="numeric" value="'+pin4()+'">'
    +'<label for="ro">참여자 명단 (쉼표나 줄바꿈으로 구분)</label><textarea id="ro" placeholder="김선생, 박선생, 이선생">'+esc(lastRoster)+'</textarea><small>명단이 있으면 이름을 눌러 고르고, "아직 안 한 사람"도 보여요.</small></div></details>',{back:'#/'});
   const sel=$('#sh');if(!arr.length)sel.value='__new';
-  sel.onchange=()=>{$('#ns').hidden=sel.value!=='__new'};if(sel.value==='__new')$('#ns').hidden=false;
+  let pickedKid=null,pickedAddr=null;
+  sel.onchange=()=>{$('#ns').hidden=sel.value!=='__new';if(sel.value!=='__new'){pickedKid=null;pickedAddr=null}};if(sel.value==='__new')$('#ns').hidden=false;
   $('#nbo').onclick=()=>openNearby(it=>{
     const have=arr.find(s=>(s.name||'').trim()===it.name.trim());
-    if(have){sel.value=have.id;$('#ns').hidden=true;toast('이미 등록된 가게예요');return}
-    sel.value='__new';$('#ns').hidden=false;$('#nn').value=it.name.slice(0,40);$('#nl').value=safeUrl(it.url);toast('가게를 골랐어요')});
+    if(have){sel.value=have.id;$('#ns').hidden=true;pickedKid=kakaoId(it.url);pickedAddr=it.addr||null;toast('이미 등록된 가게예요');return}
+    sel.value='__new';$('#ns').hidden=false;$('#nn').value=it.name.slice(0,40);pickedKid=kakaoId(it.url);pickedAddr=it.addr||null;$('#nl').value=pickedKid?'':safeUrl(it.url);toast('가게를 골랐어요')});
   $('#mk').onclick=async()=>{
     let shopId=sel.value,shopName='',shopLink='';
     if(shopId==='__new'){shopName=$('#nn').value.trim();shopLink=$('#nl').value.trim();if(!shopName){toast('가게 이름을 써 주세요');return}
@@ -516,9 +792,9 @@ async function viewNew(){
     $('#mk').disabled=true;
     try{
       let have=0;
-      if(shopId==='__new'){shopId=rid(8);await DB.set('shops/'+shopId,{name:shopName,link:shopLink,updatedAt:now()});have=await applyPreset(shopId,shopName)}
-      else{have=menusOf(shops[shopId]).length;if(!have)have=await applyPreset(shopId,shopName)}
-      if(!have)toast('메뉴 없이 열어요. 주문하는 사람이 "메뉴 추가하기"로 넣을 수 있어요');
+      if(shopId==='__new'){shopId=rid(8);await DB.set('shops/'+shopId,{name:shopName,link:shopLink,kid:pickedKid||null,addr:pickedAddr||null,updatedAt:now()});const res=await applyAutoMenus(shopId,{name:shopName,kid:pickedKid,addr:pickedAddr});have=res.added}
+      else{const cur=shops[shopId];const res=await applyAutoMenus(shopId,{name:shopName,kid:cur.kid||pickedKid,addr:cur.addr||pickedAddr},cur.menus);have=menusOf(cur).length+res.added}
+      if(!have)toast('메뉴 없이 열어요. 가게 메뉴판에서 바로 추가하거나 주문자가 적을 수 있어요');
       let code='';for(let i=0;i<6;i++){const c=rid(6);if(!(await DB.get('rooms/'+c))){code=c;break}}
       if(!code){toast('잠시 뒤 다시 해 주세요');$('#mk').disabled=false;return}
       const room={title,shopId,shopName,shopLink,createdAt:now(),expiresAt:now()+ROOM_DAYS*86400000,deadline,pin,hostPin:pin4(),closed:false,roster};
@@ -543,7 +819,8 @@ async function viewRoom(code){
   $('#pg').onclick=go;$('#pi').onkeydown=e=>{if(e.key==='Enter')go()}}
 
 function enterRoom(code,room0){
-  let room=room0,shop=null,me=ls.get('mwo_myname',''),cart={},note='',typing=false,sig='';
+  let room=room0,shop=null,me=ls.get('mwo_myname',''),cart={},note='',typing=false,sig='',activeCat='전체',menuQuery='';
+  const autoTried=new Set();
   const isHost=()=>!!ls.get('mwo_host_'+code,false);
   let mode=isHost()?'host':'order';
   const rec=ls.get('mwo_recent',[])||[];if(!rec.some(r=>r.code===code)){rec.unshift({code,title:room.title,shopName:room.shopName,expiresAt:room.expiresAt,host:isHost()});ls.set('mwo_recent',rec.slice(0,10))}
@@ -556,9 +833,9 @@ function enterRoom(code,room0){
   function renderHead(){
     const link=safeUrl(room.shopLink);const closed=isClosed(room);
     $('#rh').innerHTML='<h2>'+esc(room.title)+'</h2><div class="tags"><span class="tag">📌 '+esc(room.shopName)+'</span>'+(closed?'<span class="tag warn">마감됨</span>':(leftText()?'<span class="tag">'+leftText()+'</span>':''))+'<span class="tag">'+md(room.expiresAt)+'에 자동 삭제</span></div>'
-     +(isHost()?'<div class="acts"><button class="btn sm" id="hsn">📍 가게 바꾸기 (근처 검색)</button><button class="btn sm" id="hsl">목록·추가</button></div>':'')
+     +(isHost()?'<div class="acts"><button class="btn sm" id="hsn">📍 가게 바꾸기 (근처 검색)</button><button class="btn sm" id="hsl">목록·추가</button></div><div style="margin-top:6px"><button class="btn sm" id="hadd" style="width:100%">＋ 빠진 메뉴 직접 추가</button></div>':'')
      +(link?'<a class="btn big" target="_blank" rel="noopener noreferrer" href="'+esc(link)+'">배달앱 링크 열기 ↗</a>':'');
-    const a=$('#hsn'),b=$('#hsl');if(a)a.onclick=()=>nearbySwitch(code,room);if(b)b.onclick=()=>switchShopModal(code,room)}
+    const a=$('#hsn'),b=$('#hsl'),ha=$('#hadd');if(a)a.onclick=()=>nearbySwitch(code,room);if(b)b.onclick=()=>switchShopModal(code,room);if(ha)ha.onclick=()=>addMenuDialog()}
   const tick=setInterval(()=>{if($('#rh'))renderHead();if(mySig()!==sig&&mode==='order'){sig=mySig();renderMenuSec();renderCartSec()}},30000);cleanup.push(()=>clearInterval(tick));
 
   // ── 주문자 화면 ──
@@ -572,8 +849,10 @@ function enterRoom(code,room0){
       if(e.target.closest('#nmok')){const v=($('#nm').value||'').trim();if(!v){toast('이름을 써 주세요');return}typing=false;selectName(v)}});
     $('#nameSec').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='nm')$('#nmok').click()});
     $('#menuSec').addEventListener('click',e=>{
+      const cc=e.target.closest('[data-cat]');if(cc){activeCat=cc.dataset.cat;renderMenuSec();return}
       if(e.target.closest('[data-add]')){addMenuDialog();return}
       const c=e.target.closest('[data-mid]');if(!c)return;const b=e.target.closest('[data-d]');setQty(c.dataset.mid,b?Number(b.dataset.d):1)});
+    $('#menuSec').addEventListener('input',e=>{if(e.target.id==='msearch'){menuQuery=e.target.value;renderMenuSec(true)}});
     $('#menuSec').addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('[data-mid]')){e.preventDefault();setQty(e.target.dataset.mid,1)}});
     $('#cartSec').addEventListener('click',e=>{if(e.target.closest('#submit'))submitOrder();if(e.target.closest('#cancel'))cancelOrder()});
     $('#cartSec').addEventListener('input',e=>{if(e.target.id==='note')note=e.target.value});
@@ -606,17 +885,29 @@ function enterRoom(code,room0){
     if(isClosed(room)){toast('주문이 마감됐어요');return}
     const c=cart[mid]||{n:m.name,p:(Number(m.dp)>0?Number(m.dp):Number(m.price))||0,q:0};c.q=Math.max(0,Math.min(20,c.q+d));
     if(c.q===0)delete cart[mid];else cart[mid]=c;renderMenuSec();renderCartSec()}
-  function renderMenuSec(){const el=$('#menuSec');if(!el)return;
+  function renderMenuSec(keepFocus){const el=$('#menuSec');if(!el)return;
     if(!shop){el.innerHTML='<div class="card muted">메뉴를 불러오는 중…</div>';return}
     const list=menusOf(shop),closed=isClosed(room);
-    el.innerHTML='<h3 class="sec">메뉴 고르기</h3>'+(list.length?'':'<div class="card muted" style="margin-bottom:8px">아직 등록된 메뉴가 없어요. 위 메뉴판 링크를 보고 "메뉴 추가하기"로 첫 메뉴를 넣어 주세요.</div>')+(list.some(m=>m.ref&&!m.dp)?'<p class="muted" style="margin:0 0 6px;font-size:13px">"참고가"는 매장·배달앱 가격과 다를 수 있어요.</p>':'')+'<div class="grid">'+list.map(m=>{const q=(cart[m.id]||{}).q||0;
-      return'<div class="mcard'+(q?' on':'')+'" data-mid="'+m.id+'" role="button" tabindex="0" aria-label="'+esc(m.name)+' '+ptx(eff(m))+'"><div class="ic">'+icon(kindOf(m.name))+'</div><div class="mn">'+esc(m.name)+'</div><div class="mp">'+ptx(eff(m))+'</div>'+(m.dp?'<div class="dpbadge">배달가</div>':(m.ref&&m.price>0?'<div class="refbadge">참고가</div>':''))
-       +(q?'<div class="qty"><button data-d="-1" aria-label="하나 빼기">−</button><b>'+q+'</b><button data-d="1" aria-label="하나 더">+</button></div>':'')+'</div>'}).join('')
-      +(closed?'':'<button class="mcard add" data-add>＋<span>메뉴 추가하기</span></button>')+'</div>'}
+    const allGroups=groupMenusByCat(list);
+    if(activeCat!=='전체'&&!allGroups.some(g=>g.cat===activeCat))activeCat='전체';
+    const q=menuQuery.trim().toLowerCase();
+    const filtered=list.filter(m=>(activeCat==='전체'||m.cat===activeCat)&&(!q||m.name.toLowerCase().includes(q)||m.cat.toLowerCase().includes(q)));
+    const shownGroups=groupMenusByCat(filtered);
+    const cardHtml=m=>{const qty=(cart[m.id]||{}).q||0;
+      return'<div class="mcard'+(qty?' on':'')+'" data-mid="'+m.id+'" role="button" tabindex="0" aria-label="'+esc(m.name)+' '+ptx(eff(m))+'"><div class="ic">'+icon(kindOf(m.name))+'</div><div class="mn">'+esc(m.name)+'</div><div class="mp">'+ptx(eff(m))+'</div>'+(m.dp?'<div class="dpbadge">배달가</div>':(m.ref&&m.price>0?'<div class="refbadge">참고가</div>':''))
+       +(qty?'<div class="qty"><button data-d="-1" aria-label="하나 빼기">−</button><b>'+qty+'</b><button data-d="1" aria-label="하나 더">+</button></div>':'')+'</div>'};
+    const catBar=allGroups.length>1?'<div class="catbar"><button class="chip'+(activeCat==='전체'?' on':'')+'" data-cat="전체">전체 ('+list.length+')</button>'+allGroups.map(g=>'<button class="chip'+(activeCat===g.cat?' on':'')+'" data-cat="'+esc(g.cat)+'">'+(CAT_ICON[g.cat]||'')+' '+esc(g.cat)+' ('+g.items.length+')</button>').join('')+'</div>':'';
+    const searchBar=list.length>12?'<div class="msearch"><input id="msearch" placeholder="메뉴 검색 (예: 아메리카노, 딸기)" value="'+esc(menuQuery)+'" autocomplete="off"></div>':'';
+    const bodyHtml=shownGroups.length?shownGroups.map(g=>'<div class="cathead"><span>'+(CAT_ICON[g.cat]||'🍽')+' '+esc(g.cat)+'</span><small>'+g.items.length+'개</small></div><div class="grid">'+g.items.map(cardHtml).join('')+'</div>').join(''):(list.length?'<div class="card muted" style="margin-bottom:8px">검색 결과가 없어요.</div>':'<div class="card muted" style="margin-bottom:8px">아직 등록된 메뉴가 없어요. 위 메뉴판을 보고 "메뉴 추가하기"로 넣어 주세요.</div>');
+    el.innerHTML='<h3 class="sec">메뉴 고르기 ('+list.length+')</h3>'
+      +(list.some(m=>m.ref&&!m.dp)?'<p class="muted" style="margin:0 0 6px;font-size:13px">"참고가"는 매장·배달앱 가격과 다를 수 있으며, 가격 없는 메뉴는 "정보 없음"으로 표시돼요.</p>':'')
+      +searchBar+catBar+bodyHtml
+      +(closed?'':'<div class="grid" style="margin-top:10px"><button class="mcard add" data-add>＋<span>빠진 메뉴 추가하기</span></button></div>');
+    if(keepFocus){const si=$('#msearch');if(si){si.focus();si.setSelectionRange(si.value.length,si.value.length)}}}
   function renderCartSec(){const el=$('#cartSec');if(!el)return;const items=Object.entries(cart),closed=isClosed(room);
     const total=items.reduce((s,[,i])=>s+i.p*i.q,0);const existing=!!(room.orders&&room.orders[keyOf(me)]);
     if(!items.length&&!existing){el.innerHTML='<p class="muted" style="margin:0;text-align:center">'+(me?'👆 먹고 싶은 메뉴를 눌러 담으세요':'👆 먼저 위에서 내 이름을 고르세요')+'</p>';return}
-    el.innerHTML=(existing?'<div class="okbar">✓ 주문 완료! 바꾸려면 메뉴를 고쳐서 아래 버튼을 누르세요</div>':'')+'<h3>내 주문'+(me?' · '+esc(me):'')+'</h3>'+(items.length?'<div class="lines">'+items.map(([id,i])=>'<div class="line"><span>'+esc(i.n)+' × '+i.q+'</span><b>'+(i.p>0?won(i.p*i.q):'미정')+'</b></div>').join('')+'</div>':'<p class="muted" style="margin:0 0 8px">메뉴 카드를 눌러 담아 보세요</p>')
+    el.innerHTML=(existing?'<div class="okbar">✓ 주문 완료! 바꾸려면 메뉴를 고쳐서 아래 버튼을 누르세요</div>':'')+'<h3>내 주문'+(me?' · '+esc(me):'')+'</h3>'+(items.length?'<div class="lines">'+items.map(([id,i])=>'<div class="line"><span>'+esc(i.n)+' × '+i.q+'</span><b>'+(i.p>0?won(i.p*i.q):'정보 없음')+'</b></div>').join('')+'</div>':'<p class="muted" style="margin:0 0 8px">메뉴 카드를 눌러 담아 보세요</p>')
      +'<input id="note" maxlength="60" placeholder="요청사항 (예: 맵기 순한맛)" value="'+esc(note)+'" '+(closed?'disabled':'')+' style="margin-top:8px">'
      +'<button class="btn primary big" id="submit" style="margin-top:10px" '+(closed?'disabled':'')+'>'+(closed?'주문이 마감됐어요':(existing?'주문 수정하기':'주문하기'))+(total&&!closed?' · '+won(total):'')+'</button>'
      +(existing&&!closed?'<div style="margin-top:8px"><button class="btn ghost sm" id="cancel">내 주문 취소</button></div>':'')}
@@ -628,14 +919,25 @@ function enterRoom(code,room0){
     try{await DB.set('rooms/'+code+'/orders/'+k,{name:me,items,note:note.trim().slice(0,60),total,paid:!!(prev&&prev.paid),at:now()});toast('주문했어요!')}catch(e){toast('주문을 저장하지 못했어요')}}
   async function cancelOrder(){if(!confirm('내 주문을 취소할까요?'))return;await DB.remove('rooms/'+code+'/orders/'+keyOf(me));cart={};note='';toast('취소했어요')}
   function addMenuDialog(){
-    openModal('<h3>메뉴 추가</h3><p class="muted" style="margin:0 0 4px;font-size:14px">메뉴판에서 본 그대로 적어 주세요. 다음 사람은 눌러서 고르기만 해요.</p><label for="mnm">메뉴 이름</label><input id="mnm" maxlength="30" list="mdl" autocomplete="off"><datalist id="mdl">'+((presetFor(room.shopName)||[]).map(m=>'<option value="'+esc(m[0])+'">').join(''))+'</datalist><label for="mpr">가격(원) · 몰라도 괜찮아요</label><input id="mpr" type="number" inputmode="numeric" placeholder="비워 두면 수합자가 채워요"><div class="acts" style="margin-top:14px"><button class="btn" id="mc">취소</button><button class="btn primary" id="mo">추가</button></div>');
+    const presets=presetFor(room.shopName)||[];
+    openModal('<h3>빠진 메뉴 추가</h3><p class="muted" style="margin:0 0 4px;font-size:14px">메뉴판에서 빠진 메뉴를 적어 주세요. 다음 사람부터 바로 눌러 고를 수 있어요.</p>'
+      +'<label for="mcat">종류 (카테고리)</label><select id="mcat">'+catOptions('커피')+'</select>'
+      +'<label for="mnm">메뉴 이름</label><input id="mnm" maxlength="30" list="mdl" autocomplete="off"><datalist id="mdl">'+presets.map(m=>'<option value="'+esc(m.name)+'">').join('')+'</datalist>'
+      +'<label for="mpr">가격(원) · 몰라도 괜찮아요</label><input id="mpr" type="number" inputmode="numeric" placeholder="비워 두면 \'정보 없음\'으로 등록">'
+      +'<div class="acts" style="margin-top:14px"><button class="btn" id="mc">취소</button><button class="btn primary" id="mo">추가</button></div>');
     $('#mc').onclick=closeModal;
-    $('#mnm').addEventListener('input',()=>{const f=(presetFor(room.shopName)||[]).find(m=>m[0]===$('#mnm').value);if(f&&$('#mpr').value==='')$('#mpr').value=f[1]});
-    $('#mo').onclick=async()=>{const name=$('#mnm').value.trim();const price=$('#mpr').value===''?0:Number($('#mpr').value);if(!name){toast('이름을 써 주세요');return}if(!(price>=0)){toast('가격을 확인해 주세요');return}
+    let catManual=false;$('#mcat').onchange=()=>{catManual=true};
+    $('#mnm').addEventListener('input',()=>{
+      const v=$('#mnm').value;
+      if(!catManual)$('#mcat').value=catOf(v);
+      const f=presets.find(m=>m.name===v);
+      if(f){if(!catManual&&f.cat)$('#mcat').value=f.cat;if($('#mpr').value===''&&f.price>0)$('#mpr').value=f.price}
+    });
+    $('#mo').onclick=async()=>{const name=$('#mnm').value.trim();const price=$('#mpr').value===''?0:Number($('#mpr').value);const cat=$('#mcat').value||catOf(name);if(!name){toast('이름을 써 주세요');return}if(!(price>=0)){toast('가격을 확인해 주세요');return}
       const dup=menusOf(shop).find(m=>m.name.toLowerCase()===name.toLowerCase());if(dup){closeModal();toast('이미 있는 메뉴예요');return}
-      const mid=rid(6);await DB.set('shops/'+room.shopId+'/menus/'+mid,{name,price,t:now()});closeModal();
-      shop=shop||{menus:{}};shop.menus=shop.menus||{};shop.menus[mid]={name,price,t:now()};
-      if(me)setQty(mid,1);else{renderMenuSec();toast('추가했어요')}}}
+      const mid=rid(6);await DB.set('shops/'+room.shopId+'/menus/'+mid,{name,price,cat,t:now()});closeModal();
+      shop=shop||{menus:{}};shop.menus=shop.menus||{};shop.menus[mid]={name,price,cat,t:now()};
+      if(mode==='order'&&me)setQty(mid,1);else{if(mode==='order')renderMenuSec();toast(name+' 메뉴를 추가했어요')}}}
 
   // ── 수합자 화면 ──
   function agg(){const orders=Object.entries(room.orders||{}).map(([k,o])=>({k,...o})).sort((a,b)=>(a.at||0)-(b.at||0));
@@ -660,7 +962,7 @@ function enterRoom(code,room0){
        +'<button class="btn big" data-act="close">'+(closed?'다시 열기 (마감 풀기)':'주문 마감하기')+'</button>'
        +(closed?'<div class="next">마감했어요. 이제 <b>② 주문 넣기</b>로 가세요.</div>':'');
     }else if(htab==='o'){
-      h+=(nop.length?'<div class="card" style="border-color:#e8a24f"><h3>가격 미정 메뉴 ('+nop.length+')</h3><p class="muted" style="margin:0 0 4px;font-size:14px">배달앱에 보이는 가격을 한 번만 넣으면 모든 사람 금액이 자동으로 바뀌어요.</p>'
+      h+=(nop.length?'<div class="card" style="border-color:#e8a24f"><h3>가격 정보 없음 메뉴 ('+nop.length+')</h3><p class="muted" style="margin:0 0 4px;font-size:14px">배달앱에 보이는 가격을 한 번만 넣으면 모든 사람 금액이 자동으로 바뀌어요.</p>'
           +nop.map(([key,t])=>'<div class="fpr"><span>'+esc(t.n)+' <small>'+t.q+'개</small></span><input type="number" inputmode="numeric" placeholder="가격" data-fpin="'+esc(key)+'"><button class="btn sm primary" data-fixp="'+esc(key)+'">저장</button></div>').join('')+'</div>':'')
        +'<div class="card"><h3>메뉴별 합계 <small>(배달앱에 담으며 체크)</small></h3>'+(list.length?list.map(([key,t])=>'<label class="trow'+(room.checks&&room.checks[key]?' done':'')+'" style="margin:0;color:inherit;font-size:16px"><input type="checkbox" data-chk="'+esc(key)+'" '+(room.checks&&room.checks[key]?'checked':'')+'><span>'+esc(t.n)+' <small>'+ptx(t.p)+'</small></span><b>'+t.q+'개</b></label>').join(''):'<p class="muted" style="margin:0">아직 주문이 없어요</p>')+'<div style="margin-top:8px;font-weight:800">합계 '+won(sum)+' · '+orders.length+'명</div></div>'
        +(link?'<a class="btn primary big" target="_blank" rel="noopener noreferrer" href="'+esc(link)+'">배달앱 열기 ↗</a>':'')
@@ -696,8 +998,13 @@ function enterRoom(code,room0){
   if(isHost()){$('#seg').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(b&&b.dataset.m!==mode)setMode(b.dataset.m)});hostEvents()}
 
   let first=true,unShop=null,subShop='';
-  function watchShop(){if(subShop===room.shopId)return;if(unShop)unShop();subShop=room.shopId;shop=null;
-    unShop=DB.on('shops/'+room.shopId,s=>{shop=s||{menus:{}};if(isHost()&&!menusOf(shop).length&&presetFor(shop.name)&&!shop._ap){shop._ap=1;applyPreset(room.shopId,shop.name)}if(mode==='order'){renderNav();renderMenuSec()}})}
+  function watchShop(){if(subShop===room.shopId)return;if(unShop)unShop();subShop=room.shopId;shop=null;activeCat='전체';menuQuery='';
+    unShop=DB.on('shops/'+room.shopId,s=>{shop=s||{menus:{}};
+      if(isHost()&&!autoTried.has(room.shopId)&&(MENU_API_URL||presetFor(shop.name))){
+        const curMenus=menusOf(shop);const needsFill=!curMenus.length||Object.values(shop.menus||{}).some(m=>m&&!m.cat);
+        if(needsFill){autoTried.add(room.shopId);applyAutoMenus(room.shopId,shop,shop.menus)}
+      }
+      if(mode==='order'){renderNav();renderMenuSec()}})}
   const unRoom=DB.on('rooms/'+code,v=>{
     if(!v){pane.innerHTML='<div class="card">방이 지워졌어요.</div>';return}
     const changed=room&&v.shopId!==room.shopId;room=v;renderHead();
