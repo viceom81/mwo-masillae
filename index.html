@@ -2407,8 +2407,8 @@ function viewHome() {
             '<div class="list-row-sub">' + esc(r.shopName) + (r.n != null ? ' · ' + r.n + '명 주문' : '') + (r.closed ? ' · 마감됨' : ' · 진행 중') + (r.at ? ' · 마지막 ' + md(r.at) + ' ' + hm(r.at) : '') + '</div>' +
           '</div><span class="chev">›</span></a>'
       ).join('') + '</div>' : '') +
-    '<a class="card compact" href="#/shops" style="display:flex;align-items:center;gap:12px"><div class="mcard-ic">' + icon('latte') + '</div><div><div style="font-weight:700">단골 가게 관리</div><div class="tiny">메뉴판·가격 편집</div></div></a>' +
-    '<div class="foot-links"><span>24개 주요 카페 브랜드 전체 메뉴 내장</span><span>·</span><span>7일 후 방 자동 파기</span><span>·</span><a href="#/admin" style="color:var(--muted)">관리자</a></div>' +
+    (isHostDevice() || ls.get('mwo_admin_ok', '') ? '<a class="card compact" href="#/shops" style="display:flex;align-items:center;gap:12px"><div class="mcard-ic">' + icon('latte') + '</div><div><div style="font-weight:700">단골 가게 관리</div><div class="tiny">메뉴판·가격 편집</div></div></a>' : '') +
+    '<div class="foot-links"><span>24개 주요 카페 브랜드 전체 메뉴 내장</span><span>·</span><span>7일 후 방 자동 파기</span>' + (isHostDevice() || ls.get('mwo_admin_ok', '') ? '<span>·</span><a href="#/admin" style="color:var(--muted)">관리자</a>' : '') + '</div>' +
     '<div class="foot-links" style="margin-top:6px"><img src="jigubyeol.svg" alt="" style="width:22px;height:22px;vertical-align:-6px"><span>만든이 <b>지구별</b></span></div>'
   );
   const go = () => {
@@ -2666,7 +2666,7 @@ async function viewNew(preShop) {
       shopId = rid(8);
       const kid = picked && picked.name === shopName ? picked.kid : null;
       const addr = picked && picked.name === shopName ? picked.addr : null;
-      await DB.set('shops/' + shopId, { name: shopName, link: shopLink, kid: kid || null, addr: addr || null, updatedAt: now() });
+      await DB.set('shops/' + shopId, { name: shopName, link: shopLink, kid: kid || null, addr: addr || null, updatedAt: now() }); ls.set('mwo_shopown_' + shopId, true);
       const res = await applyAutoMenus(shopId, { name: shopName, kid, addr });
       totalMenus = res.added;
     } else {
@@ -2731,6 +2731,12 @@ async function viewShops() {
   loadingShell('#/');
   const shops = (await DB.get('shops')) || {};
   if (t !== navTok) return;
+  if (!(await canEditShops())) {
+    if (t !== navTok) return;
+    shell('<div class="card" style="max-width:440px;margin:20px auto;text-align:center"><span class="badge brand">수합자·관리자 전용</span><h2 class="card-title" style="margin:8px 0 6px">단골 가게 관리</h2><p class="card-sub" style="margin-bottom:14px">주문방을 만든 기기이거나 관리자 인증을 마친 기기에서만 열 수 있어요.</p><button class="btn primary big" id="gok2">관리자 비밀번호로 열기</button></div>', { back: '#/' });
+    const g = $('#gok2'); if (g) g.onclick = async () => { if (await requireAdminPw('단골 가게 관리')) route(); };
+    return;
+  }
   const arr = Object.entries(shops).map(([id, s]) => ({ id, ...s })).sort((a, b) => (a.name || '').localeCompare(b.name || '', 'ko'));
 
   shell(
@@ -2757,7 +2763,7 @@ async function viewShops() {
     const have = arr.find(s => (s.name || '').trim() === it.name.trim() && (!kid || !s.kid || s.kid === kid));
     if (have) { toast('이미 등록된 가게입니다'); location.hash = '#/shop/' + have.id; return; }
     const sid = rid(8);
-    await DB.set('shops/' + sid, { name: it.name.slice(0, 40), link: kid ? '' : safeUrl(it.url), kid: kid || null, addr: it.addr || null, updatedAt: now() });
+    await DB.set('shops/' + sid, { name: it.name.slice(0, 40), link: kid ? '' : safeUrl(it.url), kid: kid || null, addr: it.addr || null, updatedAt: now() }); ls.set('mwo_shopown_' + sid, true);
     const res = await applyAutoMenus(sid, { name: it.name, kid, addr: it.addr });
     if (res.added) {
       toast('종류별 메뉴 ' + res.added + '개를 자동 등록했어요');
@@ -2778,7 +2784,7 @@ async function viewShop(id) {
   let shop = isNew ? { name: '', link: '', menus: {} } : await DB.get('shops/' + id);
   if (t !== navTok) return;
   if (!shop) { shell('<div class="card">존재하지 않는 가게입니다.</div>', { back: '#/shops' }); return; }
-  if (!isNew && !(await canEditShops())) {
+  if (!isNew && !(await canEditShops()) && !ls.get('mwo_shopown_' + id, false)) {
     if (t !== navTok) return;
     shell('<div class="card" style="max-width:440px;margin:20px auto;text-align:center"><span class="badge brand">수합자·관리자 전용</span><h2 class="card-title" style="margin:8px 0 6px">' + esc(shop.name) + '</h2><p class="card-sub" style="margin-bottom:14px">모든 방이 함께 쓰는 메뉴판이라 수합자(방을 만든 기기)나 관리자만 고칠 수 있어요.</p><button class="btn primary big" id="gok">관리자 비밀번호로 열기</button></div>', { back: '#/shops' });
     $('#gok').onclick = async () => { if (await requireAdminPw('가게 메뉴판 편집')) route(); };
@@ -2875,6 +2881,7 @@ async function viewShop(id) {
       const sid = isNew ? rid(8) : id;
       await DB.update('shops/' + sid, { name, link, updatedAt: now() });
       if (isNew) {
+        ls.set('mwo_shopown_' + sid, true);
         const res = await applyAutoMenus(sid, { name });
         toast(res.added ? '등록하고 종류별 메뉴 ' + res.added + '개를 자동 세팅했어요' : '가게를 등록했어요');
         location.hash = '#/shop/' + sid;
@@ -3066,7 +3073,7 @@ function nearbySwitch(code, room) {
       if (kid && have[1].kid !== kid) await DB.update('shops/' + id, { kid, addr: it.addr || have[1].addr || null });
     } else {
       id = rid(8);
-      await DB.set('shops/' + id, { name, link, kid: kid || null, addr: it.addr || null, updatedAt: now() });
+      await DB.set('shops/' + id, { name, link, kid: kid || null, addr: it.addr || null, updatedAt: now() }); ls.set('mwo_shopown_' + id, true);
     }
     const cur = have ? have[1] : { menus: {} };
     await applyAutoMenus(id, { name, kid, addr: it.addr }, cur.menus);
@@ -3100,7 +3107,7 @@ async function switchShopModal(code, room) {
       link = ($('#swb').value || '').trim();
       if (link && !safeUrl(link)) { toast('링크는 https:// 로 시작해야 해요'); return; }
       id = rid(8);
-      await DB.set('shops/' + id, { name, link, updatedAt: now() });
+      await DB.set('shops/' + id, { name, link, updatedAt: now() }); ls.set('mwo_shopown_' + id, true);
       await applyAutoMenus(id, { name });
     } else {
       const x = shops[id];
@@ -3770,7 +3777,7 @@ function enterRoom(code, room0) {
           '<span class="mcard-price' + (price > 0 ? '' : ' nop') + '">' + ptx(price) + '</span>' +
           (qty
             ? '<div class="qty-ctrl">' + (needsTempChoice(m.name, m.cat) ? '<button type="button" data-opt="1" class="opt-btn" aria-label="옵션 바꾸기">옵션</button>' : '') + '<button type="button" data-d="-1" aria-label="수량 감소">−</button><b>' + qty + '</b><button type="button" data-d="1" aria-label="수량 증가">+</button></div>'
-            : '<span class="add-circle" aria-hidden="true">+</span>') +
+            : (needsTempChoice(m.name, m.cat) ? '<span class="tiny" style="color:var(--sub)">옵션</span>' : '') + '<span class="add-circle" aria-hidden="true">+</span>') +
         '</div>' +
       '</div>';
     };
@@ -3966,6 +3973,13 @@ function enterRoom(code, room0) {
       }
     });
     if (!Object.keys(items).length) { if (!silent) toast('메뉴를 한 개 이상 담아 주세요'); return; }
+    {
+      const rr = normalizeMenuRule(room.menuRule);
+      if (rr && rr.mode === 'price') {
+        const over = Object.values(items).filter(it => it.p > 0 && it.p > rr.maxPrice);
+        if (over.length) { toast('옵션 포함 ' + won(over[0].p) + '이라 상한 ' + won(rr.maxPrice) + '을 넘어요. "' + over[0].n + '" 옵션을 줄여 주세요'); return; }
+      }
+    }
     if (shop && normalizeMenuRule(room.menuRule)) {
       const allowedSet = new Set(allowedMenusOf(shop, room.menuRule).map(m => m.id));
       const bad = Object.values(items).find(it => !allowedSet.has(it.mid));
@@ -4860,11 +4874,14 @@ async function requireAdminPw(reason) {
   });
 }
 // 수합자(방을 만든·인증한 기기)이거나 관리자 인증을 마친 기기인지
+function isHostDevice() {
+  try { return Object.keys(localStorage).some(k => k.indexOf('mwo_host_') === 0 && localStorage.getItem(k)); } catch (e) { return false; }
+}
 async function canEditShops() {
-  try { if (Object.keys(localStorage).some(k => k.indexOf('mwo_host_') === 0 && localStorage.getItem(k))) return true; } catch (e) {}
+  if (isHostDevice()) return true;
   let saved = null;
   try { saved = await DB.get('admin/h'); } catch (e) {}
-  return !saved || ls.get('mwo_admin_ok', '') === saved;
+  return !!saved && ls.get('mwo_admin_ok', '') === saved;
 }
 const adminHash = p => {
   let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
@@ -4886,6 +4903,10 @@ async function viewAdmin() {
   const saved = await DB.get('admin/h');
   if (t !== navTok) return;
 
+  if (!saved && !isHostDevice()) {
+    shell('<div class="card" style="max-width:440px;margin:20px auto;text-align:center"><span class="badge brand">책임자 전용</span><h2 class="card-title" style="margin:8px 0 6px">아직 관리자가 정해지지 않았어요</h2><p class="card-sub">관리자 비밀번호는 주문방을 만든 기기에서 처음 한 번만 정할 수 있어요. 책임자께 문의해 주세요.</p></div>', { back: '#/' });
+    return;
+  }
   if (ls.get('mwo_admin_ok', '') !== (saved || '-') || !saved) {
     shell(
       '<div class="card" style="max-width:440px;margin:20px auto">' +
