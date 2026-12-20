@@ -3783,7 +3783,7 @@ function enterRoom(code, room0) {
         }).join('') + '</div>' : '<p class="muted" style="font-size:13.5px;padding:8px 0">담긴 메뉴가 없어요.</p>') +
         '<input id="orderNote" maxlength="60" placeholder="추가 요청사항 (예: 캐리어 포장, 시럽 빼주세요)" value="' + esc(note) + '" ' + (closed ? 'disabled' : '') + ' style="margin-top:10px;min-height:42px;font-size:14px">' +
         '<button type="button" class="btn primary big" id="submitBtn" style="margin-top:10px" ' + (closed ? 'disabled' : '') + '>' +
-          (closed ? '주문이 마감되었습니다' : (existing ? '주문 수정 저장하기' : '주문 등록하기') + (totalWon > 0 ? ' · ' + won(totalWon) + unkTxt : '')) +
+          (closed ? '주문이 마감되었습니다' : (existing && !entries.length ? '메뉴를 모두 뺐어요 · 주문 취소하기' : (existing ? '주문 수정 저장하기' : '주문 등록하기')) + (totalWon > 0 ? ' · ' + won(totalWon) + unkTxt : '')) +
         '</button>' +
         (existing && !closed ? '<button type="button" class="btn ghost sm" id="cancelBtn" style="width:100%;margin-top:6px;color:var(--danger)">내 주문 취소하기</button>' : '') +
       '</div>';
@@ -3792,7 +3792,7 @@ function enterRoom(code, room0) {
     if (colBtn) colBtn.onclick = () => { mobileCartOpen = false; renderCartSec(); };
     const noteInp = $('#orderNote');
     if (noteInp) noteInp.oninput = () => { note = noteInp.value; };
-    $('#submitBtn').onclick = () => withBusy($('#submitBtn'), submitOrder);
+    $('#submitBtn').onclick = () => withBusy($('#submitBtn'), (existing && !entries.length) ? cancelOrder : () => submitOrder());
     const cBtn = $('#cancelBtn');
     if (cBtn) cBtn.onclick = () => withBusy(cBtn, cancelOrder);
 
