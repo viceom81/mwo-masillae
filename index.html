@@ -1450,7 +1450,7 @@ async function makeFirebaseDB(cfg) {
     async serverOffset() { try { return Number((await withTimeout(db.ref('.info/serverTimeOffset').get(), 5000)).val()) || 0; } catch (e) { return null; } },
     async get(p) { return (await withTimeout(db.ref(p).get(), 8000)).val(); },
     set: (p, v) => db.ref(p).set(v === undefined ? null : v),
-    update: (p, o) => db.ref(p).update(o),
+    update: (p, o) => (p ? db.ref(p) : db.ref()).update(o),
     remove: p => db.ref(p).remove(),
     on(p, cb) {
       const r = db.ref(p);
@@ -2516,8 +2516,7 @@ async function viewNew() {
       roster,
       menuRule: finalRule || null
     };
-    await DB.set('rooms/' + code, room);
-    await DB.set('roomIndex/' + code, room.expiresAt);
+    await DB.update('', { ['rooms/' + code]: room, ['roomIndex/' + code]: room.expiresAt });
     ls.set('mwo_host_' + code, true);
     ls.set('mwo_pin_' + code, pin);
     ls.set('mwo_roster', $('#ro').value);

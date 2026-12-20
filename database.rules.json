@@ -4,21 +4,40 @@
     ".write": false,
     "shops": {
       ".read": true,
-      ".write": true
+      "$id": {
+        ".write": true,
+        ".validate": "newData.hasChildren(['name']) && newData.child('name').isString() && newData.child('name').val().length <= 100"
+      }
     },
     "rooms": {
       "$code": {
         ".read": true,
-        ".write": true
+        ".write": true,
+        ".validate": "newData.hasChildren(['title', 'shopId', 'pin']) && newData.child('title').isString() && newData.child('title').val().length <= 100"
       }
     },
     "roomIndex": {
       ".read": true,
-      ".write": true
+      "$code": {
+        ".write": true,
+        ".validate": "newData.isNumber()"
+      }
     },
     "admin": {
       ".read": true,
-      ".write": true
+      "h": {
+        ".write": true,
+        ".validate": "newData.isString() || newData.isNumber()"
+      },
+      "rosters": {
+        "$rid": {
+          ".write": true,
+          ".validate": "newData.hasChildren(['name', 'members'])"
+        }
+      },
+      "config": {
+        ".write": true
+      }
     }
   }
 }
