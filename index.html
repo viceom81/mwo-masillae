@@ -3297,7 +3297,7 @@ function enterRoom(code, room0) {
     const m = ((shop && shop.menus) || {})[mid];
     if (!m) return;
     if (!me) { toast('먼저 주문자 이름을 선택해 주세요'); focusNameSec(); return; }
-    if (isClosed(room)) { toast('주문이 마감되었어요'); return; }
+    if ((isClosed(room) && !isHost())) { toast('주문이 마감되었어요'); return; }
     const matchingKeys = Object.keys(cart).filter(k => cart[k].mid === mid);
     if (delta > 0) {
       if (matchingKeys.length) {
@@ -3327,7 +3327,7 @@ function enterRoom(code, room0) {
 
   function updateCartLineOption(oldKey, newTemp, toggleOpt) {
     const line = cart[oldKey];
-    if (!line || isClosed(room)) return;
+    if (!line || (isClosed(room) && !isHost())) return;
     const temp = newTemp !== undefined ? newTemp : line.temp;
     let opts = [...(line.opts || [])];
     if (toggleOpt) {
@@ -3351,7 +3351,7 @@ function enterRoom(code, room0) {
     }
     const rule = normalizeMenuRule(room.menuRule);
     const allShopMenus = menusOf(shop);
-    const list = allowedMenusOf(shop, rule), closed = isClosed(room);
+    const list = allowedMenusOf(shop, rule), closed = (isClosed(room) && !isHost());
     const allGroups = groupMenusByCat(list);
     if (activeCat !== '전체' && !allGroups.some(g => g.cat === activeCat)) activeCat = '전체';
 
@@ -3423,7 +3423,7 @@ function enterRoom(code, room0) {
     if (ae && ae.id === 'orderNote') return;
 
     const entries = Object.entries(cart);
-    const closed = isClosed(room);
+    const closed = (isClosed(room) && !isHost());
     const totalQty = entries.reduce((s, [, i]) => s + i.q, 0);
     const totalWon = entries.reduce((s, [, i]) => s + i.p * i.q, 0);
     const hasUnknown = entries.some(([, i]) => !(i.p > 0));
@@ -3539,11 +3539,11 @@ function enterRoom(code, room0) {
 
   async function submitOrder() {
     if (!me) { toast('먼저 이름을 선택해 주세요'); focusNameSec(); return; }
-    if (isClosed(room)) { toast('이미 마감된 주문방입니다'); return; }
+    if ((isClosed(room) && !isHost())) { toast('이미 마감된 주문방입니다'); return; }
     try {
       const fresh = await DB.get('rooms/' + code);
       if (!fresh) { toast('주문방이 삭제되었어요'); return; }
-      if (isClosed(fresh)) { room = fresh; toast('이미 마감된 주문방입니다'); renderHead(); renderCartSec(); return; }
+      if ((isClosed(fresh) && !isHost())) { room = fresh; toast('이미 마감된 주문방입니다'); renderHead(); renderCartSec(); return; }
     } catch (e) {}
     const prevOrder = (room.orders || {})[keyOf(me)];
     const items = {};
@@ -3577,7 +3577,7 @@ function enterRoom(code, room0) {
   }
 
   async function cancelOrder() {
-    if (isClosed(room)) { toast('이미 마감된 주문방입니다'); return; }
+    if ((isClosed(room) && !isHost())) { toast('이미 마감된 주문방입니다'); return; }
     if (!confirm(me + ' 님의 주문을 취소할까요?')) return;
     await DB.remove('rooms/' + code + '/orders/' + keyOf(me));
     cart = {};
@@ -3709,6 +3709,51 @@ function enterRoom(code, room0) {
     txt += targets.map(o => '• ' + o.name + ': ' + won((o.total || 0) + extra) + (!onlyUnpaid && o.paid ? ' (입금완료 ✓)' : '')).join('\n');
     if (!onlyUnpaid) txt += '\n──────────────\n메뉴 합계 ' + won(menuSum) + (deliveryFee ? ' / 배달비 ' + won(deliveryFee) : '');
     return txt;
+  }
+
+  // ② 탭 줄별 수정·취소: 그 메뉴를 담은 사람별로 [수정] 또는 [빼기]
+  function openLineFix(gKey) {
+    const rows = [];
+    Object.entries(room.orders || {}).forEach(([k, o]) => {
+      Object.entries(o.items || {}).forEach(([lk, it]) => {
+        const mid = it.mid || lk.split('__')[0];
+        if (mid + '|' + (it.opt || '') + '|' + (Number(it.p) || 0) === gKey) rows.push({ k, lk, name: o.name, it });
+      });
+    });
+    if (!rows.length) { toast('이미 바뀐 주문이에요'); return; }
+    openModal(
+      '<div class="card-hd"><div><h3 class="card-title">' + esc(rows[0].it.n || '메뉴') + ' 수정 · 취소</h3><p class="card-sub">빼면 해당 주문 금액과 총 합계가 바로 바뀌어요</p></div></div>' +
+      rows.map((r, i) =>
+        '<div class="list-row" style="padding:10px 0;border-top:1px solid var(--line-soft)">' +
+          '<div class="list-row-main"><b>' + esc(r.name) + '</b> <span class="tiny">' + (Number(r.it.q) || 0) + '개 · ' + ptx(r.it.p) + '</span></div>' +
+          '<div class="row" style="gap:6px"><button class="btn xs tonal" data-lfe="' + i + '">주문 수정</button><button class="btn xs" data-lfd="' + i + '" style="color:var(--danger)">이 메뉴 빼기</button></div>' +
+        '</div>'
+      ).join('') +
+      '<button class="btn" id="lfx" style="width:100%;margin-top:12px">닫기</button>'
+    );
+    $('#lfx').onclick = closeModal;
+    $$('[data-lfe]').forEach(b => b.onclick = () => {
+      const r = rows[+b.dataset.lfe];
+      closeModal();
+      selectPerson(r.name, { proxy: true });
+      setMode('order');
+      toast(r.name + ' 님 주문을 수정할 수 있어요');
+    });
+    $$('[data-lfd]').forEach(b => b.onclick = () => withBusy(b, async () => {
+      const r = rows[+b.dataset.lfd];
+      if (!confirm(r.name + ' 님의 "' + (r.it.n || '') + '" 을(를) 주문에서 뺄까요?')) return;
+      const o = (room.orders || {})[r.k];
+      if (!o) { closeModal(); return; }
+      const left = Object.entries(o.items || {}).filter(([lk]) => lk !== r.lk);
+      if (!left.length) {
+        await DB.remove('rooms/' + code + '/orders/' + r.k);
+      } else {
+        const total = left.reduce((s, [, i]) => s + (Number(i.p) || 0) * (Number(i.q) || 0), 0);
+        await DB.update('rooms/' + code + '/orders/' + r.k, { ['items/' + r.lk]: null, total });
+      }
+      closeModal();
+      toast(r.name + ' 님 주문에서 뺐어요');
+    }));
   }
 
   function renderHostView() {
@@ -3845,6 +3890,7 @@ function enterRoom(code, room0) {
                     (t.notes.length ? '<div class="tiny" style="color:var(--brand-d);margin-top:2px">📝 ' + esc([...new Set(t.notes)].join(' / ')) + '</div>' : '') +
                   '</div>' +
                   '<span class="chk-qty">' + t.q + '개</span>' +
+                  '<button type="button" class="btn xs tonal" data-linefix="' + esc(t.key) + '" style="margin-left:6px">수정</button>' +
                 '</label>';
               }).join('') +
               '<div style="margin-top:14px;padding-top:14px;border-top:2px solid var(--line-soft);display:flex;justify-content:space-between;font-size:16px;font-weight:800">' +
@@ -3948,6 +3994,9 @@ function enterRoom(code, room0) {
       if (mode !== 'host') return;
       const ht = e.target.closest('[data-ht]');
       if (ht) { htab = ht.dataset.ht; renderHostView(); return; }
+
+      const lf = e.target.closest('[data-linefix]');
+      if (lf) { e.preventDefault(); openLineFix(lf.dataset.linefix); return; }
 
       const proxyBtn = e.target.closest('[data-proxy]');
       if (proxyBtn) {
