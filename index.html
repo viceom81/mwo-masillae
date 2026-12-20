@@ -2404,11 +2404,11 @@ function viewHome() {
         '<a class="list-row" href="#/r/' + esc(r.code) + '">' +
           '<div class="list-row-main">' +
             '<div class="list-row-title">' + esc(r.title) + ' ' + (r.host ? '<span class="badge brand">수합자</span>' : '<span class="badge">참여</span>') + '</div>' +
-            '<div class="list-row-sub">' + esc(r.shopName) + (r.n != null ? ' · ' + r.n + '명 주문' : '') + (r.closed ? ' · 마감됨' : ' · 진행 중') + (r.at ? ' · 마지막 ' + md(r.at) + ' ' + hm(r.at) : '') + '</div>' +
+            '<div class="list-row-sub">' + esc(r.shopName) + (r.n != null ? ' · ' + r.n + '명 주문' : '') + (r.closed === true ? ' · 마감됨' : (r.closed === false ? ' · 진행 중' : '')) + (r.at ? ' · ' + md(r.at) + ' ' + hm(r.at) : '') + ' · 코드 …' + esc(String(r.code).slice(-3)) + '</div>' +
           '</div><span class="chev">›</span></a>'
       ).join('') + '</div>' : '') +
-    (isHostDevice() || ls.get('mwo_admin_ok', '') ? '<a class="card compact" href="#/shops" style="display:flex;align-items:center;gap:12px"><div class="mcard-ic">' + icon('latte') + '</div><div><div style="font-weight:700">단골 가게 관리</div><div class="tiny">메뉴판·가격 편집</div></div></a>' : '') +
-    '<div class="foot-links"><span>24개 주요 카페 브랜드 전체 메뉴 내장</span><span>·</span><span>7일 후 방 자동 파기</span>' + (isHostDevice() || ls.get('mwo_admin_ok', '') ? '<span>·</span><a href="#/admin" style="color:var(--muted)">관리자</a>' : '') + '</div>' +
+    (ls.get('mwo_admin_ok', '') ? '<a class="card compact" href="#/shops" style="display:flex;align-items:center;gap:12px"><div class="mcard-ic">' + icon('latte') + '</div><div><div style="font-weight:700">단골 가게 관리</div><div class="tiny">메뉴판·가격 편집</div></div></a>' : '') +
+    '<div class="foot-links"><span>24개 주요 카페 브랜드 전체 메뉴 내장</span><span>·</span><span>7일 후 방 자동 파기</span>' + (ls.get('mwo_admin_ok', '') ? '<span>·</span><a href="#/admin" style="color:var(--muted)">관리자</a>' : '') + '</div><div id="admHint"></div>' +
     '<div class="foot-links" style="margin-top:6px"><img src="jigubyeol.svg" alt="" style="width:22px;height:22px;vertical-align:-6px"><span>만든이 <b>지구별</b></span></div>'
   );
   const go = () => {
@@ -2420,6 +2420,7 @@ function viewHome() {
   };
   $('#jb').onclick = go;
   $('#jc').onkeydown = e => { if (e.key === 'Enter') go(); };
+  if (isHostDevice() && !ls.get('mwo_admin_ok', '')) DB.get('admin/h').then(h => { const el = $('#admHint'); if (el && !h) el.innerHTML = '<div class="card compact" style="margin-top:10px;background:#FFFBEB;border-color:#FDE68A"><b style="font-size:13.5px">관리자 비밀번호가 아직 없어요</b><div class="tiny" style="margin:4px 0 8px">정하기 전에는 방을 만든 기기라면 누구나 관리 화면에 들어갈 수 있어요.</div><a class="btn sm primary" href="#/admin">관리자 비밀번호 정하기</a></div>'; }).catch(() => {});
   const clr = $('#clrRec');
   if (clr) clr.onclick = () => { ls.set('mwo_recent', []); viewHome(); };
   // 서버에 없는 방(삭제·만료)은 목록에서 지운다
@@ -3628,6 +3629,8 @@ function enterRoom(code, room0) {
   const optExtra = opts => (opts || []).reduce((t, o) => t + optAmt(o), 0);
   const optLabel = op => op + (optAmt(op) ? ' +' + optAmt(op).toLocaleString('ko-KR') + '원' : '');
 
+  const capOf = () => { const r = normalizeMenuRule(room.menuRule); return r && r.mode === 'price' ? r.maxPrice : 0; };
+  const overCapItems = () => { const c = capOf(); return c ? Object.values(cart).filter(i => i.q > 0 && i.p > c) : []; };
   function openOptionPicker(mid) {
     const m = ((shop && shop.menus) || {})[mid];
     if (!m) return;
@@ -3651,7 +3654,8 @@ function enterRoom(code, room0) {
           return '<button type="button" class="opt-chip' + (opts.includes(op) ? ' on' : '') + '" data-oo="' + esc(op) + '"' + (off ? ' disabled style="opacity:.45" title="함께 고를 수 없는 옵션이에요"' : '') + '>' + (opts.includes(op) ? '✓ ' : '') + esc(optLabel(op)) + '</button>';
         }).join('') + '</div>' +
         ((temp === 'HOT' ? '<p class="tiny" style="margin-top:8px;color:var(--sub)">HOT에서는 "얼음적게"를 고를 수 없어요.</p>' : '') + (opts.includes('샷추가') || opts.includes('연하게') ? '<p class="tiny" style="margin-top:4px;color:var(--sub)">"연하게"와 "샷추가"는 함께 고를 수 없어요.</p>' : '')) +
-        '<div class="grid2" style="margin-top:16px"><button class="btn" id="opX" type="button">취소</button><button class="btn primary" id="opOk" type="button">1개 담기' + (price > 0 ? ' · ' + won(price + optExtra(opts)) : '') + '</button></div>'
+        (capOf() && price > 0 && price + optExtra(opts) > capOf() ? '<div style="margin-top:12px;background:var(--warn-soft);color:#92400E;padding:9px 12px;border-radius:10px;font-size:13px;font-weight:700">옵션 포함 ' + won(price + optExtra(opts)) + ' — 이 방 상한 ' + won(capOf()) + '을 넘어요. 옵션을 빼 주세요.</div>' : '') +
+        '<div class="grid2" style="margin-top:16px"><button class="btn" id="opX" type="button">취소</button><button class="btn primary" id="opOk" type="button"' + (capOf() && price > 0 && price + optExtra(opts) > capOf() ? ' disabled' : '') + '>1개 담기' + (price > 0 ? ' · ' + won(price + optExtra(opts)) : '') + '</button></div>'
       );
       $$('[data-ot]').forEach(b => b.onclick = () => { temp = b.dataset.ot; opts = fixConflicts(temp, opts, null); draw(); });
       $$('[data-oo]').forEach(b => b.onclick = () => { const op = b.dataset.oo; opts = opts.includes(op) ? opts.filter(x => x !== op) : fixConflicts(temp, [...opts, op], op); draw(); });
@@ -3690,11 +3694,13 @@ function enterRoom(code, room0) {
         try { last = JSON.parse(localStorage.getItem('mwo_lastopt') || '{}') || {}; } catch (e) {}
         const needT = needsTempChoice(m.name, m.cat);
         const tp = needT ? ((last.temp === 'HOT' || last.temp === 'ICE') ? last.temp : 'ICE') : '';
-        const ops = fixConflicts(tp, (last.opts || []).filter(o => QUICK_OPTS.includes(o)), null);
+        let capCut = false;
+        let ops = fixConflicts(tp, (last.opts || []).filter(o => QUICK_OPTS.includes(o)), null);
         const base = (Number(m.dp) > 0 ? Number(m.dp) : Number(m.price)) || 0;
+        if (capOf() && base > 0 && base + optExtra(ops) > capOf()) { ops = ops.filter(o => !OPT_PRICED.includes(o)); capCut = true; }
         const lk = makeLineKey(mid, tp, ops);
         cart[lk] = { mid, n: m.name, p: base > 0 ? base + optExtra(ops) : 0, q: 1, temp: tp, opts: ops, opt: [tp, ...ops].filter(Boolean).join(' · ') };
-        toast('담았어요 · ' + ([tp, ...ops].filter(Boolean).join(' · ') || '기본') + ' (바꾸려면 하단 주문서)');
+        toast(capCut ? '상한(' + won(capOf()) + ') 때문에 유료 옵션은 빼고 담았어요' : '담았어요 · ' + ([tp, ...ops].filter(Boolean).join(' · ') || '기본') + ' (바꾸려면 하단 주문서)');
       } else {
         const defaultTemp = needsTempChoice(m.name, m.cat) ? 'ICE' : '';
         const lk = makeLineKey(mid, defaultTemp, []);
@@ -3731,6 +3737,7 @@ function enterRoom(code, room0) {
         opts = fixConflicts(temp, opts, toggleOpt);
       }
     } else opts = fixConflicts(temp, opts, null);
+    if (capOf() && line.p > 0) { const np = Math.max(0, line.p - optExtra(line.opts) + optExtra(opts)); if (np > capOf() && np > line.p) { toast('옵션 포함 ' + won(np) + '이라 상한 ' + won(capOf()) + '을 넘어요'); return; } }
     const optStr = [temp, ...opts].filter(Boolean).join(' · ');
     const newKey = makeLineKey(line.mid, temp, opts);
     delete cart[oldKey];
@@ -3854,10 +3861,11 @@ function enterRoom(code, room0) {
       el.innerHTML =
         '<div class="cart-collapsed-bar" id="expandCart">' +
           '<div style="min-width:0;flex:1"><div style="font-weight:700;font-size:15px">' + (existing ? '✓ ' : '') + totalQty + '개 · ' + (totalWon > 0 ? won(totalWon) + unkTxt : '가격 미정') + '</div>' +
+          (overCapItems().length ? '<div style="font-size:12px;font-weight:700;color:#FDE68A">⚠ 옵션 포함 상한 ' + won(capOf()) + ' 초과 — 주문 불가</div>' : (hasUnknown ? '<div style="font-size:12px;font-weight:700;color:#FDE68A">⚠ 가격 미정 ' + unkQty + '개 · 주문 때 확인해요</div>' : '')) +
           '<div style="font-size:12px;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(preview) + '</div></div>' +
           (existing || closed
             ? '<button type="button" class="btn sm primary" id="openCartSheetBtn">주문서 보기 ▴</button>'
-            : '<button type="button" class="btn sm primary" id="quickOrderBtn">주문하기 ✓</button>') +
+            : '<button type="button" class="btn sm primary" id="quickOrderBtn"' + (overCapItems().length ? ' disabled' : '') + '>주문하기 ✓</button>') +
         '</div>';
       $('#expandCart').onclick = e => {
         if (e.target.closest('#quickOrderBtn')) return;
@@ -4381,9 +4389,9 @@ function enterRoom(code, room0) {
             ).join('') +
           '</div>' : '') +
       '<div class="seg" style="margin-bottom:14px">' +
-        '<button data-ht="c" class="' + (htab === 'c' ? 'on' : '') + '">① 주문 모으기</button>' +
-        '<button data-ht="o" class="' + (htab === 'o' ? 'on' : '') + '">② 주문 넣기' + (unknowns.length ? ' <span class="dot-badge">' + unknowns.length + '</span>' : '') + '</button>' +
-        '<button data-ht="s" class="' + (htab === 's' ? 'on' : '') + '">③ 정산 관리</button>' +
+        '<button data-ht="c" class="' + (htab === 'c' ? 'on' : '') + '">① 초대하기</button>' +
+        '<button data-ht="o" class="' + (htab === 'o' ? 'on' : '') + '">② 가게에 주문하기' + (unknowns.length ? ' <span class="dot-badge">' + unknowns.length + '</span>' : '') + '</button>' +
+        '<button data-ht="s" class="' + (htab === 's' ? 'on' : '') + '">③ 정산하기</button>' +
         '<button data-ht="me">☕ 내 주문' + (!myOrdered && !closed ? ' <span class="dot-badge">!</span>' : '') + '</button>' +
       '</div>';
 
@@ -4878,10 +4886,17 @@ function isHostDevice() {
   try { return Object.keys(localStorage).some(k => k.indexOf('mwo_host_') === 0 && localStorage.getItem(k)); } catch (e) { return false; }
 }
 async function canEditShops() {
-  if (isHostDevice()) return true;
+  return canEditShopsStrict();
+}
+async function canEditShopsOld() {
   let saved = null;
   try { saved = await DB.get('admin/h'); } catch (e) {}
   return !!saved && ls.get('mwo_admin_ok', '') === saved;
+}
+async function canEditShopsStrict() {
+  let saved = null;
+  try { saved = await DB.get('admin/h'); } catch (e) {}
+  return saved ? ls.get('mwo_admin_ok', '') === saved : isHostDevice();
 }
 const adminHash = p => {
   let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
