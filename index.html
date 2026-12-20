@@ -2990,7 +2990,7 @@ function enterRoom(code, room0) {
       isClosedRoom: isClosed(room),
       onSave: async (newRule, reopen) => {
         const up = { menuRule: newRule || null };
-        if (reopen) { up.closed = false; up.deadline = null; }
+        if (reopen) { up.closed = false; up.deadline = null; up.placed = 0; }
         await DB.update('rooms/' + code, up);
         toast(reopen ? '메뉴 조건을 변경하고 주문을 다시 열었어요' : (newRule ? '주문 가능 메뉴 조건을 적용했어요' : '메뉴 제한을 해제해 전체 메뉴를 공개했어요'));
       }
@@ -3004,7 +3004,17 @@ function enterRoom(code, room0) {
     const link = safeUrl(room.shopLink);
     const ordersCnt = Object.keys(room.orders || {}).length;
     const ruleTxt = menuRuleSummary(room.menuRule, shop);
-    el.innerHTML =
+    const myOrd = me && room.orders && room.orders[keyOf(me)];
+    const notice = room.placed
+      ? '<div style="background:#ECFDF5;border:1.5px solid #34D399;border-radius:14px;padding:12px 14px;margin-bottom:12px">' +
+          '<b style="color:#047857;font-size:16px">🎉 주문 완료! (' + hm(room.placed) + ')</b>' +
+          '<div style="font-size:14px;margin-top:4px">수합자가 배달앱에 주문을 넣었어요. 이제 수정·취소는 할 수 없어요.' + (myOrd ? ' 내 주문 ' + won(myOrd.total || 0) : '') + '</div>' +
+          (room.placedMsg ? '<div style="font-size:15px;font-weight:700;margin-top:6px">📢 ' + esc(room.placedMsg) + '</div>' : '') +
+        '</div>'
+      : (myOrd && !closed && !isHost()
+        ? '<div style="background:#EFF6FF;border:1px solid #BFDBFE;border-radius:12px;padding:9px 12px;margin-bottom:10px;font-size:13.5px">✏️ 주문 완료 안내가 뜨기 전까지는 메뉴를 바꿔 <b>주문 수정 완료하기</b>를 누르거나, <b>내 주문 취소하기</b>를 누를 수 있어요.</div>'
+        : '');
+    el.innerHTML = notice +
       '<div class="room-top">' +
         '<div>' +
           '<div class="room-shop-pill">🏪 ' + esc(room.shopName) + '</div>' +
@@ -3755,6 +3765,17 @@ function enterRoom(code, room0) {
           : '<button class="btn dark big" data-act="close" style="margin-top:14px">🔒 주문 마감하고 집계 확정하기</button>');
     } else if (htab === 'o') {
       h +=
+        (room.placed
+          ? '<div class="card" style="background:#ECFDF5;border:1.5px solid #34D399;margin-bottom:14px">' +
+              '<b style="color:#047857;font-size:15px">✅ 주문 완료를 모두에게 알렸어요 (' + hm(room.placed) + ')</b>' +
+              (room.placedMsg ? '<p style="margin-top:6px;font-size:14px">' + esc(room.placedMsg) + '</p>' : '') +
+              '<div class="grid2" style="margin-top:10px"><button class="btn tonal" data-act="placed">안내 문구 수정</button><button class="btn" data-act="close">🔓 취소하고 다시 열기</button></div>' +
+            '</div>'
+          : '<div class="card" style="background:var(--brand-soft);border:1.5px solid var(--brand-border);margin-bottom:14px">' +
+              '<b style="color:var(--brand-d);font-size:14.5px">배달앱에 주문을 넣으셨나요?</b>' +
+              '<p class="tiny" style="margin:4px 0 10px;color:var(--ink-2)">누르면 주문이 마감되고, 참여자 화면에 "주문 완료" 안내가 바로 떠요.</p>' +
+              '<button class="btn primary big" data-act="placed">✅ 주문 완료! 모두에게 알리기</button>' +
+            '</div>') +
         (unknowns.length ?
           '<div class="card" style="border:1.5px solid #F59E0B;background:#FFFDF7;margin-bottom:14px">' +
             '<div class="card-hd"><div><span class="badge warn">가격 확인 필요</span><h3 class="card-title" style="margin-top:4px">가격 "정보 없음" 주문 메뉴 (' + unknowns.length + '종)</h3>' +
@@ -3959,9 +3980,24 @@ function enterRoom(code, room0) {
         await DB.update('shops/' + room.shopId, { link: clean });
         toast('링크를 저장했어요');
       }
+      else if (a === 'placed') {
+        openModal(
+          '<div class="card-hd"><div><h3 class="card-title">✅ 주문 완료 안내</h3><p class="card-sub">참여자 화면 맨 위에 초록색 안내로 떠요</p></div></div>' +
+          '<label class="lbl" for="plm">전달할 말 (선택)</label>' +
+          '<input id="plm" maxlength="60" placeholder="예) 30분 뒤 도착, 1층 로비에서 받아가세요" value="' + esc(room.placedMsg || '') + '">' +
+          '<div class="grid2" style="margin-top:14px"><button class="btn" id="plx">취소</button><button class="btn primary" id="plo">알리기</button></div>'
+        );
+        $('#plx').onclick = closeModal;
+        $('#plo').onclick = async () => {
+          const msg = ($('#plm').value || '').trim().slice(0, 60);
+          await DB.update('rooms/' + code, { closed: true, placed: room.placed || now(), placedMsg: msg });
+          closeModal();
+          toast('주문 완료를 모두에게 알렸어요');
+        };
+      }
       else if (a === 'close') {
         if (isClosed(room)) {
-          await DB.update('rooms/' + code, { closed: false, deadline: null });
+          await DB.update('rooms/' + code, { closed: false, deadline: null, placed: 0, placedMsg: '' });
           toast('주문을 다시 열었어요');
         } else {
           if (!confirm('주문을 마감할까요? 마감 후에는 참여자가 주문을 변경할 수 없습니다.')) return;
@@ -4094,7 +4130,12 @@ function enterRoom(code, room0) {
       return;
     }
     const shopChanged = room && v.shopId !== room.shopId;
+    const justPlaced = !firstLoad && room && !room.placed && v.placed && !isHost();
     room = v;
+    if (justPlaced) {
+      toast('🎉 주문 완료! ' + (v.placedMsg || ''));
+      try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {}
+    }
     syncRecent();
     renderHead();
     if (firstLoad) {
