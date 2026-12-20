@@ -2568,8 +2568,9 @@ async function viewNew(preShop) {
   const gateMk = () => {
     const mkb = $('#mk'); if (!mkb) return;
     const none = !sel.value;
-    mkb.disabled = none;
-    mkb.textContent = none ? '가게를 먼저 골라 주세요' : '주문방 열기';
+    const noName = sel.value === '__new' && !($('#nn').value || '').trim();
+    mkb.disabled = none || noName;
+    mkb.textContent = none ? '가게를 먼저 골라 주세요' : (noName ? '가게 이름을 입력해 주세요' : '주문방 열기');
   };
   sel.onchange = () => { $('#ns').hidden = sel.value !== '__new'; if (sel.value !== '__new') picked = null; pendingMenuRule = null; renderNewRuleSummary(); gateMk(); };
   gateMk();
@@ -2584,7 +2585,7 @@ async function viewNew(preShop) {
       if (t.getTime() <= now()) { b.disabled = true; b.title = '이미 지난 시각이에요'; b.style.opacity = '.4'; }
     }
   });
-  $('#nn').oninput = () => { updateHint(); if (pendingMenuRule && pendingMenuRule.mode === 'pick') { pendingMenuRule = null; renderNewRuleSummary(); } };
+  $('#nn').oninput = () => { updateHint(); gateMk(); if (pendingMenuRule && pendingMenuRule.mode === 'pick') { pendingMenuRule = null; renderNewRuleSummary(); } };
 
   $$('[data-sr]').forEach(btn => btn.onclick = () => {
     const r = sharedRosters[Number(btn.dataset.sr)];
@@ -2613,6 +2614,7 @@ async function viewNew(preShop) {
     if (have) {
       sel.value = have.id;
       $('#ns').hidden = true;
+      gateMk();
       toast('단골 목록에 있는 "' + have.name + '" 가게를 선택했어요');
       return;
     }
@@ -2621,6 +2623,7 @@ async function viewNew(preShop) {
     $('#nn').value = picked.name;
     $('#nl').value = kid ? '' : safeUrl(it.url);
     updateHint();
+    gateMk();
     toast('"' + picked.name + '" 가게를 지정했어요');
   });
 
