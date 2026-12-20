@@ -4126,6 +4126,56 @@ function enterRoom(code, room0) {
       '\n──────────────\n총 ' + totalQty + '개 · 메뉴 합계 ' + won(menuSum) + ' (' + orders.length + '명)';
   }
 
+  // ── 담기 도우미: 메뉴 한 줄씩 크게 보여 주고 '담았어요'로 넘기는 화면 (휴대폰에서 배달앱과 오가며 담을 때) ──
+  function chkKeyOf(t) { return String(t.key || '').replace(/[.$#\[\]\/|\s]+/g, '_').slice(0, 120) || '_'; }
+  function openPickHelper() {
+    let idx = -1, wl = null;
+    const local = {};
+    const isDone = t => !!((room.checks && room.checks[chkKeyOf(t)]) || local[chkKeyOf(t)]);
+    const release = () => { try { if (wl) wl.release(); } catch (e) {} wl = null; };
+    try { if (navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { wl = l; }).catch(() => {}); } catch (e) {}
+    const shopLink = safeUrl(room.shopLink);
+    function render() {
+      const { list } = aggregateOrders();
+      if (!list.length) { openModal('<p class="muted" style="padding:16px 0;text-align:center">아직 담을 주문이 없어요.</p><button class="btn" id="phx" style="width:100%">닫기</button>', release); $('#phx').onclick = () => { release(); closeModal(); }; return; }
+      if (idx < 0) { idx = list.findIndex(t => !isDone(t)); if (idx < 0) idx = 0; }
+      idx = Math.max(0, Math.min(idx, list.length - 1));
+      const t = list[idx], d = isDone(t), n = list.filter(isDone).length, all = n === list.length;
+      openModal(
+        '<div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px"><b style="font-size:14px">🛒 담기 도우미</b><span class="badge ' + (all ? 'brand' : '') + '">' + n + ' / ' + list.length + ' 담음</span></div>' +
+        '<div style="height:6px;border-radius:6px;background:var(--surface-mute);overflow:hidden;margin-bottom:14px"><div style="height:100%;width:' + Math.round(n / list.length * 100) + '%;background:var(--brand)"></div></div>' +
+        (all ? '<div style="background:var(--brand-soft);color:var(--brand-d);font-weight:700;font-size:14px;padding:10px 12px;border-radius:12px;margin-bottom:12px">모두 담았어요! 배달앱에서 담긴 내용을 한 번 확인하고 결제하세요.</div>' : '') +
+        '<div style="text-align:center;padding:6px 0 14px;' + (d ? 'opacity:.55' : '') + '">' +
+          '<div class="tiny" style="margin-bottom:4px">' + (idx + 1) + '번째 메뉴</div>' +
+          '<div style="font-size:26px;font-weight:700;line-height:1.3;word-break:keep-all' + (d ? ';text-decoration:line-through' : '') + '">' + esc(t.n) + '</div>' +
+          (t.opt ? '<div style="margin-top:8px"><span class="badge ' + (t.opt.includes('ICE') ? 'ice' : (t.opt.includes('HOT') ? 'hot' : 'brand')) + '" style="font-size:15px;padding:4px 12px">' + esc(t.opt) + '</span></div>' : '') +
+          '<div style="font-size:64px;font-weight:700;color:var(--brand-d);line-height:1.1;margin:12px 0 2px">' + t.q + '<span style="font-size:24px">개</span></div>' +
+          '<div class="tiny">' + ptx(t.p) + ' · ' + esc(t.who.join(', ')) + '</div>' +
+          (t.notes.length ? '<div class="tiny" style="color:var(--brand-d);margin-top:4px">📝 ' + esc([...new Set(t.notes)].join(' / ')) + '</div>' : '') +
+        '</div>' +
+        '<button class="btn primary big" id="phDone" style="width:100%;min-height:56px;font-size:18px">' + (d ? '담기 취소하기' : '담았어요 ✓ 다음') + '</button>' +
+        '<div class="grid2" style="margin-top:10px"><button class="btn big" id="phPrev"' + (idx ? '' : ' disabled') + '>← 이전</button><button class="btn big" id="phNext"' + (idx < list.length - 1 ? '' : ' disabled') + '>다음 →</button></div>' +
+        '<div class="grid2" style="margin-top:10px">' +
+          (shopLink ? '<a class="btn tonal" target="_blank" rel="noopener noreferrer" href="' + esc(shopLink) + '">배달앱 열기 ↗</a>' : '<button class="btn tonal" id="phCopy">📋 목록 복사</button>') +
+          '<button class="btn" id="phx">닫기</button></div>' +
+        '<p class="tiny" style="margin-top:8px;text-align:center">배달앱에 다녀오면 이 화면이 그대로 남아 있어요. 폴드처럼 화면을 나눌 수 있으면 옆에 띄워 두세요.</p>',
+        release
+      );
+      $('#phx').onclick = () => { release(); closeModal(); };
+      const pc = $('#phCopy'); if (pc) pc.onclick = () => copyText(orderSummaryText(), '주문서를 복사했어요');
+      $('#phPrev').onclick = () => { idx--; render(); };
+      $('#phNext').onclick = () => { idx++; render(); };
+      $('#phDone').onclick = async () => {
+        const k = chkKeyOf(t), nd = !d;
+        local[k] = nd;
+        try { await DB.set('rooms/' + code + '/checks/' + k, nd ? true : null); } catch (e) {}
+        if (nd) { const nx = list.findIndex((x, i) => i > idx && !isDone(x)); const any = nx >= 0 ? nx : list.findIndex(x => !isDone(x)); if (any >= 0) idx = any; }
+        render();
+      };
+    }
+    render();
+  }
+
   function settlementText(onlyUnpaid = false) {
     const { orders, menuSum } = aggregateOrders();
     const extra = personShareFee(orders.length);
@@ -4325,6 +4375,7 @@ function enterRoom(code, room0) {
                 '<span>총 ' + totalQty + '개 (' + orders.length + '명)</span><span>' + won(menuSum) + (unknowns.length ? ' + 가격 미정' : '') + '</span></div>'
             : '<p class="muted" style="padding:16px 0;text-align:center">아직 집계할 주문이 없습니다.</p>') +
         '</div>' +
+        '<button class="btn primary big" data-act="helper" style="width:100%;margin-top:14px"' + (list.length ? '' : ' disabled') + '>🛒 담기 도우미 · 한 개씩 크게 보기</button>' +
         '<div class="grid2" style="margin-top:14px">' +
           '<button class="btn dark big" data-act="cm">📋 주문서 텍스트 복사</button>' +
           (link ? '<a class="btn primary big" target="_blank" rel="noopener noreferrer" href="' + esc(link) + '">배달앱 열기 ↗</a>' : '<button class="btn tonal big" data-act="editShopLink">배달앱 링크 등록</button>') +
@@ -4475,6 +4526,7 @@ function enterRoom(code, room0) {
         const n = prompt('대신 주문을 넣어줄 분의 이름을 입력하세요:');
         if (n && n.trim()) { selectPerson(n.trim(), { proxy: true }); setMode('order'); }
       }
+      else if (a === 'helper') openPickHelper();
       else if (a === 'cm') copyText(orderSummaryText(), '주문서를 복사했어요');
       else if (a === 'cp') copyText(settlementText(false), '전체 정산표를 복사했어요');
       else if (a === 'cpUnpaid') copyText(settlementText(true), '미입금 안내 문구를 복사했어요');
