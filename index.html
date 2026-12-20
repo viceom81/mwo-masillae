@@ -3017,7 +3017,7 @@ async function viewRoom(rawCode) {
 }
 
 // 장바구니 항목 키: mid + 옵션 조합
-const QUICK_OPTS = ['연하게', '샷추가', '덜달게', '얼음적게', '디카페인'];
+const QUICK_OPTS = ['연하게', '샷추가', '덜달게', '얼음적게', '디카페인', '사이즈업'];
 // 서로 같이 고를 수 없는 옵션 (HOT에는 얼음적게 불가)
 const OPT_CONFLICT = { '연하게': ['샷추가'], '샷추가': ['연하게'] };
 function fixConflicts(temp, opts, picked) {
