@@ -3446,6 +3446,7 @@ function enterRoom(code, room0) {
         else cart[lk] = { mid, n: m.name, p: price, q: 1, temp, opts, opt: optStr };
         renderMenuFilterAndCards();
         renderCartSec();
+        autoSaveIfOrdered();
       };
     };
     draw();
@@ -3484,6 +3485,7 @@ function enterRoom(code, room0) {
     }
     renderMenuFilterAndCards();
     renderCartSec();
+    autoSaveIfOrdered();
   }
 
   function updateCartLineOption(oldKey, newTemp, toggleOpt) {
@@ -3505,6 +3507,7 @@ function enterRoom(code, room0) {
     if (cart[newKey]) cart[newKey].q = clamp(cart[newKey].q + line.q, 1, 30);
     else cart[newKey] = { ...line, temp, opts, opt: optStr };
     renderCartSec();
+    autoSaveIfOrdered();
   }
 
   function renderMenuFilterAndCards() {
@@ -3678,6 +3681,7 @@ function enterRoom(code, room0) {
           if (cart[lk].q <= 0) delete cart[lk];
           renderMenuFilterAndCards();
           renderCartSec();
+          autoSaveIfOrdered();
           return;
         }
         const spBtn = e.target.closest('[data-split]');
@@ -3702,7 +3706,7 @@ function enterRoom(code, room0) {
     });
   }
 
-  async function submitOrder() {
+  async function submitOrder(silent) {
     if (!me) { toast('먼저 이름을 선택해 주세요'); focusNameSec(); return; }
     if ((isClosed(room) && !isHost())) { toast('이미 마감된 주문방입니다'); return; }
     try {
@@ -3720,7 +3724,7 @@ function enterRoom(code, room0) {
         items[k] = { mid: v.mid, n: v.n, p: price, q: v.q, opt: v.opt || null };
       }
     });
-    if (!Object.keys(items).length) { toast('메뉴를 한 개 이상 담아 주세요'); return; }
+    if (!Object.keys(items).length) { if (!silent) toast('메뉴를 한 개 이상 담아 주세요'); return; }
     if (shop && normalizeMenuRule(room.menuRule)) {
       const allowedSet = new Set(allowedMenusOf(shop, room.menuRule).map(m => m.id));
       const bad = Object.values(items).find(it => !allowedSet.has(it.mid));
@@ -3737,8 +3741,18 @@ function enterRoom(code, room0) {
       paid: !!(prev && prev.paid),
       at: now()
     });
+    if (silent) { toast('✓ 수정 내용이 자동 저장됐어요'); return; }
     mobileCartOpen = false;
     toast(me + ' 님의 주문이 저장되었어요!');
+  }
+
+  // 이미 주문한 사람은 담기·옵션·수량을 바꾸면 잠시 뒤 자동 저장 (수정 완료 버튼을 또 누를 필요 없음)
+  let autoTimer = null;
+  function autoSaveIfOrdered() {
+    if (!me || !(room.orders && room.orders[keyOf(me)])) return;
+    if (isClosed(room) && !isHost()) return;
+    clearTimeout(autoTimer);
+    autoTimer = setTimeout(() => { submitOrder(true).catch(() => {}); }, 1200);
   }
 
   async function cancelOrder() {
