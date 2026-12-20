@@ -3285,14 +3285,18 @@ function enterRoom(code, room0) {
         (peerOpen ? '<div style="margin-top:10px">' + orders.map((o, idx) =>
           '<div class="list-row" style="padding:9px 0">' +
             '<div class="list-row-main">' +
-              '<div style="font-weight:700;font-size:13.5px">' + esc(o.name) + '</div>' +
+              '<div style="font-weight:700;font-size:13.5px">' + esc(o.name) + (me && keyOf(o.name) === keyOf(me) ? ' <span class="badge brand">나</span>' : '') + '</div>' +
               '<div class="tiny" style="color:var(--ink-2)">' + Object.values(o.items || {}).map(i => esc(formatItemLabel(i)) + ' ×' + (Number(i.q) || 0)).join(', ') + '</div>' +
             '</div>' +
-            (!isClosed(room) ? '<button class="btn xs soft" data-copy-peer="' + idx + '">나도 이거</button>' : '') +
+            (!isClosed(room) ? (me && keyOf(o.name) === keyOf(me)
+              ? '<button class="btn xs primary" data-edit-mine="1">✏️ 내 주문 수정</button>'
+              : '<button class="btn xs soft" data-copy-peer="' + idx + '">나도 이거</button>') : '') +
           '</div>'
         ).join('') + '</div>' : '') +
       '</div>';
     $('#peerToggle').onclick = () => { peerOpen = !peerOpen; renderPeerSec(); };
+    const editMine = () => { mobileCartOpen = true; renderCartSec(); const c = $('#cartSec') || $('.cart-panel-wrap'); if (c && c.scrollIntoView) c.scrollIntoView({ behavior: 'smooth', block: 'center' }); toast('내 주문이에요. 메뉴를 바꾸고 "주문 수정 완료하기"를 눌러 주세요.'); };
+    $$('[data-edit-mine]', el).forEach(btn => btn.onclick = editMine);
     $$('[data-copy-peer]', el).forEach(btn => btn.onclick = () => {
       if (!me) { toast('먼저 내 이름을 선택해 주세요'); focusNameSec(); return; }
       const target = orders[Number(btn.dataset.copyPeer)];
