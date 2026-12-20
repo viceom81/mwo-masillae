@@ -5,6 +5,17 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#FFFFFF">
 <title>뭐 마실래? · 스마트 단체 주문</title>
+<meta name="description" content="선생님들 단체 주문을 한 번에 · 만든이 지구별">
+<meta name="author" content="지구별">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="뭐 마실래? · 만든이 지구별">
+<meta property="og:title" content="뭐 마실래? · 스마트 단체 주문">
+<meta property="og:description" content="만든이 지구별 · 가게 고르고, 링크 보내고, 메뉴만 누르면 끝">
+<meta property="og:image" content="https://viceom81.github.io/mwo-masillae/og.png">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta property="og:url" content="https://viceom81.github.io/mwo-masillae/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css">
 <style>
@@ -2242,7 +2253,8 @@ function viewHome() {
       '<a class="card compact" href="#/shops" style="display:flex;align-items:center;gap:12px"><div class="mcard-ic">' + icon('latte') + '</div><div><div style="font-weight:700">단골 가게 관리</div><div class="tiny">메뉴판·가격 편집</div></div></a>' +
       '<a class="card compact" href="#/admin" style="display:flex;align-items:center;gap:12px"><div class="mcard-ic">' + icon('dish') + '</div><div><div style="font-weight:700">책임자 · 관리자</div><div class="tiny">공용 명단 · 전체 방</div></div></a>' +
     '</div>' +
-    '<div class="foot-links"><span>24개 주요 카페 브랜드 전체 메뉴 내장</span><span>·</span><span>7일 후 방 자동 파기</span></div>'
+    '<div class="foot-links"><span>24개 주요 카페 브랜드 전체 메뉴 내장</span><span>·</span><span>7일 후 방 자동 파기</span></div>' +
+    '<div class="foot-links" style="margin-top:6px"><img src="jigubyeol.svg" alt="" style="width:22px;height:22px;vertical-align:-6px"><span>만든이 <b>지구별</b></span></div>'
   );
   const go = () => {
     const raw = ($('#jc').value || '').trim().toLowerCase();
