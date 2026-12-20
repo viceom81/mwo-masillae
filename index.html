@@ -437,7 +437,7 @@ function enterRoom(code,room0){
   function renderHead(){
     const link=safeUrl(room.shopLink);const closed=isClosed(room);
     $('#rh').innerHTML='<h2>'+esc(room.title)+'</h2><div class="tags"><span class="tag">📌 '+esc(room.shopName)+'</span>'+(closed?'<span class="tag warn">마감됨</span>':(leftText()?'<span class="tag">'+leftText()+'</span>':''))+'<span class="tag">'+md(room.expiresAt)+'에 자동 삭제</span></div>'
-     +'<a class="btn'+(link?' primary':'')+' big" target="_blank" rel="noopener noreferrer" href="'+(link?esc(link):'https://search.naver.com/search.naver?query='+encodeURIComponent(room.shopName+' 메뉴'))+'">'+(link?'실제 메뉴판 보러 가기 ↗':'네이버에서 메뉴 찾기 ↗')+'</a>'}
+     +(link?'<a class="btn big" target="_blank" rel="noopener noreferrer" href="'+esc(link)+'">배달앱 링크 열기 ↗</a>':'')}
   const tick=setInterval(()=>{if($('#rh'))renderHead();if(mySig()!==sig&&mode==='order'){sig=mySig();renderMenuSec();renderCartSec()}},30000);cleanup.push(()=>clearInterval(tick));
 
   // ── 주문자 화면 ──
@@ -459,11 +459,15 @@ function enterRoom(code,room0){
   }
   let navShown='',navOff=false;
   function renderNav(force){const el=$('#navSec');if(!el)return;const id=shop&&shop.nid?String(shop.nid):'';
-    if(!force&&id===navShown)return;navShown=id;const wp=document.querySelector('.wrap');
-    if(!id){el.hidden=true;pane.classList.remove('nv');if(wp)wp.classList.remove('nv');return}
+    const key=id||'q';if(!force&&key===navShown)return;navShown=key;const wp=document.querySelector('.wrap');
     el.hidden=false;pane.classList.add('nv');if(wp)wp.classList.add('nv');el.classList.toggle('off',navOff);
-    el.innerHTML='<div class="nh"><span>네이버 지도 메뉴판</span><span><a class="btn sm" target="_blank" rel="noopener noreferrer" href="'+naverMenuUrl(id)+'">새 탭</a> <button class="btn sm" id="navt">'+(navOff?'펴기':'접기')+'</button></span></div><iframe title="네이버 지도 메뉴판" loading="lazy" referrerpolicy="no-referrer" src="'+naverMenuUrl(id)+'"></iframe>';
-    $('#navt').onclick=()=>{navOff=!navOff;renderNav(true)}}
+    const src=id?naverMenuUrl(id):'https://m.place.naver.com/restaurant/list?query='+encodeURIComponent(room.shopName);
+    el.innerHTML='<div class="nh"><span>네이버 지도 메뉴판</span><button class="btn sm" id="navt">'+(navOff?'펴기':'접기')+'</button></div>'
+     +(id?'':'<p class="muted" style="margin:0;padding:0 12px 8px;font-size:13px">우리 가게 지점을 눌러 "메뉴" 탭을 보세요.'+(isHost()?' 지점을 정했으면 아래에 주소를 넣어 고정하세요.':'')+'</p>')
+     +'<iframe title="네이버 지도 메뉴판" loading="lazy" referrerpolicy="no-referrer" src="'+esc(src)+'"></iframe>'
+     +(isHost()&&!id?'<div class="row" style="padding:8px 12px"><input id="nvin" placeholder="네이버 지도 가게 주소 붙여넣기"><button class="btn" id="nvok">고정</button></div>':'');
+    $('#navt').onclick=()=>{navOff=!navOff;renderNav(true)};
+    const ok=$('#nvok');if(ok)ok.onclick=async()=>{const n=naverId($('#nvin').value);if(!n){toast('주소에서 가게 번호를 못 찾았어요');return}await DB.update('shops/'+room.shopId,{nid:n});toast('가게 메뉴판을 고정했어요')}}
   function selectName(n,quiet){me=n.trim().slice(0,12);ls.set('mwo_myname',me);typing=false;
     const o=(room.orders||{})[keyOf(me)];cart=o?clone(o.items||{}):{};note=o&&o.note||'';sig=mySig();
     renderNameSec();renderMenuSec();renderCartSec()}
