@@ -3878,6 +3878,23 @@ function enterRoom(code, room0) {
     if (!me || !(room.orders && room.orders[keyOf(me)])) return;
     if (isClosed(room) && !isHost()) return;
     clearTimeout(autoTimer);
+    if (!Object.values(cart).some(v => v.q > 0)) {
+      // 전부 뺐으면 주문 취소로 이어 준다
+      autoTimer = setTimeout(async () => {
+        if (Object.values(cart).some(v => v.q > 0)) return;
+        const yes = await askConfirm('메뉴를 모두 빼셨어요.\n' + me + ' 님의 주문을 취소할까요?', { title: '주문 취소', ok: '주문 취소하기', no: '다시 담기', danger: true });
+        if (yes) {
+          await DB.remove('rooms/' + code + '/orders/' + keyOf(me));
+          cart = {}; note = ''; mobileCartOpen = false;
+          renderMenuFilterAndCards(); renderCartSec();
+          toast('주문을 취소했어요');
+        } else {
+          loadCartFromOrder(me);
+          renderMenuFilterAndCards(); renderCartSec();
+        }
+      }, 300);
+      return;
+    }
     autoTimer = setTimeout(() => { submitOrder(true).catch(() => {}); }, 1200);
   }
 
