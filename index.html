@@ -668,9 +668,14 @@ textarea { min-height: 92px; resize: vertical; line-height: 1.5; }
 
 /* ── Mobile Floating Cart Bar ── */
 @media (max-width: 899px) {
+  .order-col-side { display: contents; }
+  #nameSec { order: -1; }
+  .order-layout { padding-bottom: 90px; }
   .cart-panel-wrap {
-    position: sticky;
-    bottom: 10px;
+    position: fixed;
+    left: 12px; right: 12px;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    max-height: 82vh; overflow-y: auto;
     z-index: 25;
   }
   .cart-panel-wrap .card {
@@ -1112,7 +1117,7 @@ const menusOf = s => Object.entries((s && s.menus) || {}).map(([id, m]) => ({
   id,
   name: String(m && m.name || '').trim(),
   price: Math.max(0, Number(m && m.price) || 0),
-  cat: String(m && m.cat || '').trim() || catOf(m && m.name),
+  cat: (CAT_ORDER.includes(String(m && m.cat || '').trim()) ? String(m.cat).trim() : '') || catOf(m && m.name),
   t: Number(m && m.t) || 0,
   dp: Math.max(0, Number(m && m.dp) || 0),
   ref: !!(m && m.ref)
@@ -1398,6 +1403,7 @@ function makeLocalDB() {
   window.addEventListener('storage', e => { if (e.key === KEY) fire(); });
   return {
     demo: true,
+    async serverOffset() { return 0; },
     async get(p) { const v = walk(read(), p); return v === undefined ? null : clone(v); },
     async set(p, v) { const r = read(); setAt(r, p, clone(v)); write(r); fire(); },
     async update(p, o) { const r = read(); for (const k in o) setAt(r, p ? (p + '/' + k) : k, clone(o[k])); write(r); fire(); },
@@ -1441,6 +1447,7 @@ async function makeFirebaseDB(cfg) {
   const db = firebase.database();
   return {
     demo: false,
+    async serverOffset() { try { return Number((await withTimeout(db.ref('.info/serverTimeOffset').get(), 5000)).val()) || 0; } catch (e) { return null; } },
     async get(p) { return (await withTimeout(db.ref(p).get(), 8000)).val(); },
     set: (p, v) => db.ref(p).set(v === undefined ? null : v),
     update: (p, o) => db.ref(p).update(o),
@@ -1454,8 +1461,10 @@ async function makeFirebaseDB(cfg) {
 }
 
 async function sweepExpired() {
+  const off = await DB.serverOffset();
+  if (off === null) return; // 서버 시각을 못 구하면 삭제하지 않음 (PC 시계 오류 방지)
   const idx = (await DB.get('roomIndex')) || {};
-  const cur = now();
+  const cur = now() + off;
   for (const [c, exp] of Object.entries(idx)) {
     if (Number(exp) < cur) {
       try { await DB.remove('rooms/' + c); await DB.remove('roomIndex/' + c); } catch (e) {}
@@ -1503,7 +1512,8 @@ async function fetchLiveMenus(shopInfo) {
   } catch (e) { return null; }
 }
 
-async function applyAutoMenus(sid, shopInfo, existingMenus, fallbackGeneric = false) {
+async function applyAutoMenus(sid, shopInfo, existingMenus, fallbackGeneric = false, force = false) {
+  if (!force) { try { if (await DB.get('shops/' + sid + '/autoDone')) return { added: 0, updated: 0, source: '' }; } catch (e) {} }
   const name = typeof shopInfo === 'string' ? shopInfo : (shopInfo && shopInfo.name) || '';
   const live = await fetchLiveMenus(typeof shopInfo === 'object' ? shopInfo : { name });
   const list = live || presetFor(name) || (fallbackGeneric ? GENERIC_CAFE_MENUS : null);
@@ -1529,7 +1539,7 @@ async function applyAutoMenus(sid, shopInfo, existingMenus, fallbackGeneric = fa
     };
     added++;
   });
-  if (added || updated) await DB.update('shops/' + sid, up);
+  if (added || updated) { up.autoDone = true; await DB.update('shops/' + sid, up); }
   return { added, updated, source: live ? 'live' : (fallbackGeneric ? 'generic' : 'preset') };
 }
 
@@ -1974,17 +1984,26 @@ function loadingShell(back = '#/') {
 
 let cleanup = [];
 let navTok = 0;
+let connFail = false;
+function showLoadError(msg) {
+  const app = $('#app');
+  if (!app) return;
+  app.innerHTML = '<div class="card" style="max-width:480px;margin:40px auto;text-align:center;padding:28px 18px"><p style="font-weight:800;font-size:17px">' + esc(msg || '불러오지 못했어요') + '</p><p class="muted" style="font-size:13.5px;margin:8px 0 16px">학교 인터넷이 서버(Firebase)를 막고 있거나 연결이 불안정할 수 있어요.</p><button class="btn primary" onclick="location.reload()">다시 시도</button></div>';
+}
 function route() {
   cleanup.forEach(fn => { try { fn(); } catch (e) {} });
   cleanup = [];
   navTok++;
   closeModal();
+  if (connFail) return showLoadError('서버에 연결하지 못했어요');
+  const tok = navTok;
+  const guard = r => { if (r && r.catch) r.catch(e => { console.warn(e); if (tok === navTok) showLoadError('화면을 불러오지 못했어요'); }); return r; };
   const [a, b] = location.hash.replace(/^#\/?/, '').split('/');
-  if (a === 'admin') return viewAdmin();
-  if (a === 'new') return viewNew();
-  if (a === 'shops') return viewShops();
-  if (a === 'shop') return viewShop(b);
-  if (a === 'r') return viewRoom(b);
+  if (a === 'admin') return guard(viewAdmin());
+  if (a === 'new') return guard(viewNew());
+  if (a === 'shops') return guard(viewShops());
+  if (a === 'shop') return guard(viewShop(b));
+  if (a === 'r') return guard(viewRoom(b));
   return viewHome();
 }
 window.addEventListener('hashchange', route);
@@ -2239,7 +2258,7 @@ function viewHome() {
     '</section>' +
     '<div class="card">' +
       '<div class="card-hd"><div><h3 class="card-title">방 코드로 바로 입장</h3><p class="card-sub">전달받은 링크를 누르거나 방 코드를 입력하세요</p></div></div>' +
-      '<div class="row"><input id="jc" maxlength="16" placeholder="방 코드 입력 (예: ab3k9x)" autocapitalize="off" autocomplete="off"><button class="btn dark" id="jb">입장하기</button></div>' +
+      '<div class="row"><input id="jc" maxlength="200" placeholder="방 코드 입력 (예: ab3k9x)" autocapitalize="off" autocomplete="off"><button class="btn dark" id="jb">입장하기</button></div>' +
     '</div>' +
     (rec.length ? '<div class="card"><div class="card-hd"><h3 class="card-title">최근 참여한 주문방</h3><button class="btn xs ghost" id="clrRec">기록 비우기</button></div>' +
       rec.map(r =>
@@ -2407,6 +2426,7 @@ async function viewNew() {
     const kid = kakaoId(it.url);
     const have = arr.find(s => (s.name || '').trim() === it.name.trim() && (!kid || !s.kid || s.kid === kid));
     picked = { name: it.name.slice(0, 40), url: it.url, kid, addr: it.addr || null, cat: it.cat || '' };
+    pendingMenuRule = null; if (typeof renderNewRuleSummary === 'function') renderNewRuleSummary();
     if (have) {
       sel.value = have.id;
       $('#ns').hidden = true;
@@ -2534,7 +2554,7 @@ async function viewShops() {
           return '<a class="list-row" href="#/shop/' + esc(s.id) + '">' +
             '<div class="list-row-main">' +
               '<div class="list-row-title">' + esc(s.name) + ' <span class="badge">' + ms.length + '개 메뉴</span></div>' +
-              '<div class="list-row-sub">' + (cats.length ? cats.map(g => g.cat + ' ' + g.items.length).join(' · ') : '등록된 메뉴 없음') + '</div>' +
+              '<div class="list-row-sub">' + (cats.length ? cats.map(g => esc(g.cat) + ' ' + g.items.length).join(' · ') : '등록된 메뉴 없음') + '</div>' +
             '</div><span class="chev">›</span></a>';
         }).join('') + '</div>'
       : '<div class="card" style="text-align:center;padding:36px 20px"><p style="font-weight:700;font-size:16px">아직 등록된 단골 가게가 없어요</p><p class="muted" style="margin-top:4px;font-size:14px">근처에서 카페를 검색하면 메뉴가 종류별로 자동 등록됩니다.</p></div>'),
@@ -2675,7 +2695,7 @@ async function viewShop(id) {
     $('#an').onkeydown = e => { if (e.key === 'Enter') addOne(); };
 
     $('#auto').onclick = () => withBusy($('#auto'), async () => {
-      const res = await applyAutoMenus(id, shop, shop.menus);
+      const res = await applyAutoMenus(id, shop, shop.menus, false, true);
       if (res.added || res.updated) {
         toast(res.added ? '종류별 메뉴 ' + res.added + '개를 보강했어요' : '메뉴 종류 분류를 정리했어요');
         await reload();
@@ -2749,17 +2769,21 @@ function editRoomModal(code, room, done) {
     const title = ($('#ert').value || '').trim() || room.title;
     const pin = ($('#erp').value || '').trim();
     if (!/^\d{4}$/.test(pin)) { toast('비밀번호는 숫자 4자리여야 합니다'); return; }
-    let deadline = null;
+    let deadline = room.deadline || null;
     const v = $('#erd').value;
-    if (v) {
-      const d = new Date();
-      const [h, m] = v.split(':');
-      d.setHours(+h, +m, 0, 0);
-      if (d.getTime() < now()) d.setDate(d.getDate() + 1);
-      deadline = d.getTime();
+    const timeChanged = v !== dv;
+    if (timeChanged) {
+      deadline = null;
+      if (v) {
+        const d = new Date();
+        const [h, m] = v.split(':');
+        d.setHours(+h, +m, 0, 0);
+        if (d.getTime() < now()) d.setDate(d.getDate() + 1);
+        deadline = d.getTime();
+      }
     }
     const up = { title: title.slice(0, 30), pin, deadline };
-    if (deadline && deadline > now()) up.closed = false;
+    if (timeChanged && deadline && deadline > now()) { up.closed = false; up.placed = 0; up.placedMsg = ''; }
     if ($('#ere').checked) {
       up.expiresAt = now() + ROOM_DAYS * 86400000;
       await DB.set('roomIndex/' + code, up.expiresAt);
@@ -2990,7 +3014,7 @@ function enterRoom(code, room0) {
       isClosedRoom: isClosed(room),
       onSave: async (newRule, reopen) => {
         const up = { menuRule: newRule || null };
-        if (reopen) { up.closed = false; up.deadline = null; up.placed = 0; }
+        if (reopen) { up.closed = false; up.deadline = null; up.placed = 0; up.placedMsg = ''; }
         await DB.update('rooms/' + code, up);
         toast(reopen ? '메뉴 조건을 변경하고 주문을 다시 열었어요' : (newRule ? '주문 가능 메뉴 조건을 적용했어요' : '메뉴 제한을 해제해 전체 메뉴를 공개했어요'));
       }
@@ -3166,7 +3190,7 @@ function enterRoom(code, room0) {
           '<div class="list-row" style="padding:9px 0">' +
             '<div class="list-row-main">' +
               '<div style="font-weight:700;font-size:13.5px">' + esc(o.name) + '</div>' +
-              '<div class="tiny" style="color:var(--ink-2)">' + Object.values(o.items || {}).map(i => esc(formatItemLabel(i)) + ' ×' + i.q).join(', ') + '</div>' +
+              '<div class="tiny" style="color:var(--ink-2)">' + Object.values(o.items || {}).map(i => esc(formatItemLabel(i)) + ' ×' + (Number(i.q) || 0)).join(', ') + '</div>' +
             '</div>' +
             (!isClosed(room) ? '<button class="btn xs soft" data-copy-peer="' + idx + '">나도 이거</button>' : '') +
           '</div>'
@@ -3197,10 +3221,13 @@ function enterRoom(code, room0) {
     if (n && n.scrollIntoView) n.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
-  function selectPerson(n) {
-    me = String(n || '').trim().slice(0, 14);
-    if (!me) return;
-    ls.set('mwo_myname', me);
+  let proxied = false;
+  function selectPerson(n, opts) {
+    const nm = String(n || '').trim().slice(0, 14);
+    if (!nm) return;
+    me = nm;
+    proxied = !!(opts && opts.proxy);
+    if (!proxied) ls.set('mwo_myname', me);
     typingName = false;
     loadCartFromOrder(me);
     renderNameSec();
@@ -3255,6 +3282,7 @@ function enterRoom(code, room0) {
       if (e.target.closest('#nmOk')) {
         const v = ($('#nmInput').value || '').trim();
         if (!v) { toast('이름을 입력해 주세요'); return; }
+        if (v !== ls.get('mwo_myname', '') && (room.orders || {})[keyOf(v)] && !confirm('"' + v + '" 이름으로 이미 주문이 들어와 있어요.\n본인 주문이면 [확인], 다른 사람이면 [취소]를 누르고 이름 뒤에 구분 글자를 붙여 주세요. (예: 김정문2)')) return;
         selectPerson(v);
       }
     };
@@ -3513,9 +3541,20 @@ function enterRoom(code, room0) {
   async function submitOrder() {
     if (!me) { toast('먼저 이름을 선택해 주세요'); focusNameSec(); return; }
     if (isClosed(room)) { toast('이미 마감된 주문방입니다'); return; }
+    try {
+      const fresh = await DB.get('rooms/' + code);
+      if (!fresh) { toast('주문방이 삭제되었어요'); return; }
+      if (isClosed(fresh)) { room = fresh; toast('이미 마감된 주문방입니다'); renderHead(); renderCartSec(); return; }
+    } catch (e) {}
+    const prevOrder = (room.orders || {})[keyOf(me)];
     const items = {};
     Object.entries(cart).forEach(([k, v]) => {
-      if (v.q > 0) items[k] = { mid: v.mid, n: v.n, p: Number(v.p) || 0, q: v.q, opt: v.opt || null };
+      if (v.q > 0) {
+        const m = shop && shop.menus && shop.menus[v.mid];
+        const srv = prevOrder && prevOrder.items && prevOrder.items[k];
+        const price = Number(v.p) || Number(srv && srv.p) || (m ? Number(eff(m)) || 0 : 0);
+        items[k] = { mid: v.mid, n: v.n, p: price, q: v.q, opt: v.opt || null };
+      }
     });
     if (!Object.keys(items).length) { toast('메뉴를 한 개 이상 담아 주세요'); return; }
     if (shop && normalizeMenuRule(room.menuRule)) {
@@ -3535,10 +3574,11 @@ function enterRoom(code, room0) {
       at: now()
     });
     mobileCartOpen = false;
-    toast(esc(me) + ' 님의 주문이 저장되었어요!');
+    toast(me + ' 님의 주문이 저장되었어요!');
   }
 
   async function cancelOrder() {
+    if (isClosed(room)) { toast('이미 마감된 주문방입니다'); return; }
     if (!confirm(me + ' 님의 주문을 취소할까요?')) return;
     await DB.remove('rooms/' + code + '/orders/' + keyOf(me));
     cart = {};
@@ -3580,7 +3620,7 @@ function enterRoom(code, room0) {
       if (dup) { closeModal(); toast('이미 메뉴판에 있는 메뉴입니다'); return; }
       const mid = rid(6);
       await DB.set('shops/' + room.shopId + '/menus/' + mid, { name, price, cat, t: now() });
-      if (isHost() && room.menuRule && room.menuRule.mode === 'pick') {
+      if (room.menuRule && room.menuRule.mode === 'pick' && (isHost() || room.menuRule.allowAddMenu)) {
         const nextRule = clone(room.menuRule);
         nextRule.pickedIds = [...new Set([...(nextRule.pickedIds || []), mid])];
         nextRule.pickedNames = [...new Set([...(nextRule.pickedNames || []), name])];
@@ -3750,7 +3790,7 @@ function enterRoom(code, room0) {
                 '<div class="list-row" style="padding:10px 0">' +
                   '<div class="list-row-main">' +
                     '<div class="list-row-title">' + esc(o.name) + ' <span class="badge">' + won(o.total) + '</span></div>' +
-                    '<div class="list-row-sub">' + Object.values(o.items || {}).map(i => esc(formatItemLabel(i)) + ' ×' + i.q).join(', ') + (o.note ? ' · 📝 ' + esc(o.note) : '') + '</div>' +
+                    '<div class="list-row-sub">' + Object.values(o.items || {}).map(i => esc(formatItemLabel(i)) + ' ×' + (Number(i.q) || 0)).join(', ') + (o.note ? ' · 📝 ' + esc(o.note) : '') + '</div>' +
                   '</div>' +
                   '<button class="btn xs tonal" data-proxy="' + esc(o.name) + '">수정</button>' +
                 '</div>'
@@ -3794,7 +3834,7 @@ function enterRoom(code, room0) {
           (room.checks && Object.keys(room.checks).length ? '<button class="btn xs ghost" data-act="resetChecks">체크 초기화</button>' : '') + '</div>' +
           (list.length
             ? list.map(t => {
-                const chkKey = keyOf(t.key);
+                const chkKey = String(t.key || '').replace(/[.$#\[\]\/|\s]+/g, '_').slice(0, 120) || '_';
                 const isDone = !!(room.checks && room.checks[chkKey]);
                 return '<label class="chk-row' + (isDone ? ' done' : '') + '">' +
                   '<input type="checkbox" data-chk="' + esc(chkKey) + '" ' + (isDone ? 'checked' : '') + '>' +
@@ -3841,7 +3881,7 @@ function enterRoom(code, room0) {
                 return '<div class="list-row">' +
                   '<div class="list-row-main">' +
                     '<div class="list-row-title">' + esc(o.name) + (o.paid ? ' <span class="badge ok">입금완료</span>' : '') + '</div>' +
-                    '<div class="list-row-sub">' + Object.values(o.items || {}).map(i => esc(formatItemLabel(i)) + ' ' + i.q).join(', ') + '</div>' +
+                    '<div class="list-row-sub">' + Object.values(o.items || {}).map(i => esc(formatItemLabel(i)) + ' ' + (Number(i.q) || 0)).join(', ') + '</div>' +
                   '</div>' +
                   '<div class="row">' +
                     '<b style="font-size:15px">' + won(finalAmt) + '</b>' +
@@ -3913,7 +3953,7 @@ function enterRoom(code, room0) {
       const proxyBtn = e.target.closest('[data-proxy]');
       if (proxyBtn) {
         const targetName = proxyBtn.dataset.proxy;
-        selectPerson(targetName);
+        selectPerson(targetName, { proxy: true });
         setMode('order');
         toast(targetName + ' 님 이름으로 대리 주문 화면을 열었어요');
         return;
@@ -3956,7 +3996,7 @@ function enterRoom(code, room0) {
       }
       else if (a === 'proxyAny') {
         const n = prompt('대신 주문을 넣어줄 분의 이름을 입력하세요:');
-        if (n && n.trim()) { selectPerson(n.trim()); setMode('order'); }
+        if (n && n.trim()) { selectPerson(n.trim(), { proxy: true }); setMode('order'); }
       }
       else if (a === 'cm') copyText(orderSummaryText(), '주문서를 복사했어요');
       else if (a === 'cp') copyText(settlementText(false), '전체 정산표를 복사했어요');
@@ -4001,8 +4041,9 @@ function enterRoom(code, room0) {
           toast('주문을 다시 열었어요');
         } else {
           if (!confirm('주문을 마감할까요? 마감 후에는 참여자가 주문을 변경할 수 없습니다.')) return;
-          await DB.update('rooms/' + code, { closed: true });
           htab = 'o';
+          await DB.update('rooms/' + code, { closed: true });
+          renderHostView();
           toast('주문을 마감했어요. 이제 주문을 넣어 보세요!');
         }
       }
@@ -4062,8 +4103,8 @@ function enterRoom(code, room0) {
       }
     });
 
-    pane.addEventListener('focusout', e => {
-      if (mode === 'host' && e.target && e.target.id === 'dfeeInp') renderHostView();
+    pane.addEventListener('change', e => {
+      if (mode === 'host' && e.target && e.target.id === 'dfeeInp') setTimeout(() => { if (!document.activeElement || !document.activeElement.matches('[data-fpin], #bankInp, #dfeeInp')) renderHostView(); }, 0);
     });
   }
 
@@ -4073,6 +4114,7 @@ function enterRoom(code, room0) {
     if (seg) $$('button', seg).forEach(b => b.classList.toggle('on', b.dataset.m === m));
     const wp = $('#mainWrap');
     if (m === 'host') {
+      if (proxied) { proxied = false; me = ls.get('mwo_myname', '') || ''; loadCartFromOrder(me); }
       if (wp) wp.classList.remove('xwide');
       renderHostView();
     } else {
@@ -4107,7 +4149,7 @@ function enterRoom(code, room0) {
       shop = s || { menus: {} };
       if (isHost() && !autoTried.has(room.shopId) && (MENU_API_URL || presetFor(shop.name))) {
         const curMenus = menusOf(shop);
-        const needsFill = !curMenus.length || Object.values(shop.menus || {}).some(m => m && !m.cat);
+        const needsFill = !shop.autoDone && (!curMenus.length || Object.values(shop.menus || {}).some(m => m && !m.cat));
         if (needsFill) {
           autoTried.add(room.shopId);
           applyAutoMenus(room.shopId, shop, shop.menus);
@@ -4233,7 +4275,8 @@ async function viewAdmin() {
   function drawAdmin() {
     const sumOrders = r => Object.values(r.orders || {}).reduce((s, o) => s + (o.total || 0), 0);
     const cntOrders = r => Object.keys(r.orders || {}).length;
-    const closedCnt = rooms.filter(r => isClosed(r)).length;
+  const stale = r => isClosed(r) && (now() - (Number(r.placed) || Number(r.deadline) || Number(r.createdAt) || 0) > 24 * 3600000);
+  const closedCnt = rooms.filter(stale).length;
 
     let body = '';
     if (adminTab === 'rooms') {
@@ -4243,7 +4286,7 @@ async function viewAdmin() {
           '<div class="kpi"><small>진행 중 / 마감</small><b>' + (rooms.length - closedCnt) + ' / ' + closedCnt + '</b></div>' +
           '<div class="kpi"><small>등록 단골 가게</small><b>' + shopArr.length + '곳</b></div>' +
         '</div>' +
-        (closedCnt ? '<button class="btn tonal" id="cleanClosed" style="width:100%">🧹 마감된 방 ' + closedCnt + '개 한꺼번에 정리하기</button>' : '') +
+        (closedCnt ? '<button class="btn tonal" id="cleanClosed" style="width:100%">🧹 마감 후 하루 지난 방 ' + closedCnt + '개 정리하기</button>' : '') +
         (rooms.length ? rooms.map(r =>
           '<div class="card compact" data-rcode="' + esc(r.code) + '">' +
             '<div class="row" style="justify-content:space-between;align-items:flex-start">' +
@@ -4340,8 +4383,11 @@ async function viewAdmin() {
     if (adminTab === 'rooms') {
       const cc = $('#cleanClosed');
       if (cc) cc.onclick = () => withBusy(cc, async () => {
-        if (!confirm('마감된 주문방 ' + closedCnt + '개를 모두 정리할까요?')) return;
-        for (const r of rooms.filter(x => isClosed(x))) {
+        const targets = rooms.filter(stale);
+        if (!confirm('마감 후 하루가 지난 주문방 ' + targets.length + '개를 정리할까요?\n\n' + targets.slice(0, 12).map(x => '· ' + (x.title || x.code)).join('\n') + (targets.length > 12 ? '\n…' : ''))) return;
+        for (const r of targets) {
+          const fresh = await DB.get('rooms/' + r.code);
+          if (!fresh || !stale(fresh)) continue;
           await DB.remove('rooms/' + r.code);
           await DB.remove('roomIndex/' + r.code);
         }
@@ -4442,7 +4488,8 @@ window.addEventListener('unhandledrejection', e => {
   try {
     DB = FIREBASE_CONFIG ? await makeFirebaseDB(FIREBASE_CONFIG) : makeLocalDB();
   } catch (e) {
-    console.warn('Firebase 연결 실패, 로컬 체험 모드로 전환합니다:', e);
+    console.warn('Firebase 연결 실패:', e);
+    connFail = true;
     DB = makeLocalDB();
   }
   renderSysBars();
