@@ -40,7 +40,9 @@ label{display:block;font-size:14px;color:var(--sub);margin:10px 0 4px}
 .chip.on{background:var(--soft);border-color:var(--main);color:var(--main-d);font-weight:700}
 .chip.dash{border-style:dashed;color:var(--sub)}
 .sec{margin:6px 2px 0}
-.wrap.room{max-width:980px}
+.wrap.room{max-width:980px}.wrap.room.nv{max-width:1200px}
+#navSec{padding:0;overflow:hidden}#navSec .nh{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;font-weight:700}#navSec iframe{display:block;width:100%;height:42vh;border:0;border-top:1px solid var(--line);background:#fff}#navSec.off iframe{display:none}
+@media(min-width:860px){.split.nv{grid-template-columns:minmax(0,1.1fr) 380px}.split.nv #navSec{grid-column:1;grid-row:1/span 3;position:sticky;top:8px}.split.nv #navSec iframe{height:80vh}.split.nv #nameSec{grid-column:2;grid-row:1}.split.nv #menuSec{grid-column:2;grid-row:2}.split.nv #cartSec{grid-column:2;grid-row:3;position:sticky;top:8px}}
 .lines{max-height:96px;overflow:auto}
 @media(min-width:860px){.split{display:grid;grid-template-columns:1fr 340px;gap:12px;align-items:start}.split #menuSec{grid-column:1;grid-row:1/span 2}.split #nameSec{grid-column:2;grid-row:1}.split #cartSec{grid-column:2;grid-row:2;position:sticky;top:8px}.split .lines{max-height:none}}
 @media(max-width:859px){.split #cartSec{position:sticky;bottom:0;z-index:5;box-shadow:0 -6px 14px rgba(0,0,0,.10)}.split .grid{grid-template-columns:repeat(3,1fr);gap:8px}.split .mcard{padding:8px 4px 6px}.split .mcard .mn{font-size:14px}.split #nameSec{padding:10px 12px}.split #nameSec h3{margin:0 0 6px;font-size:15px}.split #cartSec h3{margin:0 0 4px;font-size:15px}.split #note{display:none}}
@@ -206,6 +208,9 @@ const FRANCHISE=[
  {re:/빽다방/,menus:[['아메리카노(HOT)',1700],['아이스 아메리카노',2000],['카페라떼',3200],['카라멜마키아또',3700],['카페모카',3900]]}];
 const presetFor=name=>{const n=String(name||'').replace(/\s/g,'').toLowerCase();const f=FRANCHISE.find(x=>x.re.test(n));return f?f.menus:null};
 async function applyPreset(sid,name){const p=presetFor(name);if(!p)return 0;const up={};p.forEach((m,i)=>{up['menus/'+rid(6)]={name:m[0],price:m[1],t:now()+i,ref:true}});await DB.update('shops/'+sid,up);return p.length}
+// 네이버 지도/플레이스 주소에서 가게 번호만 뽑아요
+const naverId=t=>{t=String(t||'').trim();if(/^\d{5,}$/.test(t))return t;const m=t.match(/(?:place|restaurant|cafe|hospital|beauty|hairshop|accommodation)\/(\d{5,})/)||t.match(/[?&]id=(\d{5,})/);return m?m[1]:''};
+const naverMenuUrl=id=>'https://m.place.naver.com/restaurant/'+id+'/menu/list';
 const eff=m=>m.dp>0?m.dp:m.price;
 const isClosed=r=>!!(r.closed||(r.deadline&&now()>r.deadline));
 function parseMenus(text){text=String(text||'').trim();if(!text)return{menus:[]};
@@ -338,7 +343,7 @@ async function viewShop(id){
     const notes=(ms.some(m=>m.ref)?'<p class="muted" style="margin:0 0 8px;font-size:14px">노란 "참고가" 메뉴예요. 매장·배달앱 가격과 다를 수 있으니 확인해서 고쳐 주세요. 고치면 표시가 없어져요.</p>':'')
       +(ms.length?'':'<p style="margin:0 0 8px">아직 메뉴가 없어요. 아래 방법으로 넣어 보세요.</p><div class="acts" style="margin-bottom:8px">'+(lk?'<a class="btn" target="_blank" rel="noopener noreferrer" href="'+esc(lk)+'">가게 링크 열기</a>':'')+'<a class="btn" target="_blank" rel="noopener noreferrer" href="https://search.naver.com/search.naver?query='+encodeURIComponent(shop.name+' 메뉴')+'">메뉴 검색하기</a></div><p class="muted" style="margin:0 0 8px;font-size:14px">메뉴판을 보며 아래 "한꺼번에 넣기"에 붙여 넣으세요. 메뉴판 사진을 Claude에게 주면 정리해 드려요.</p>');
     shell('<h2>'+(isNew?'새 가게 등록':'가게 정보')+'</h2><div class="card"><label for="sn">가게 이름</label><input id="sn" maxlength="40" value="'+esc(shop.name)+'" placeholder="예: 맛나분식">'
-     +'<label for="sl">배달앱 링크 (배민·요기요 공유 링크, 없어도 돼요)</label><input id="sl" value="'+esc(shop.link||'')+'" placeholder="https://..."><div style="margin-top:12px"><button class="btn primary" id="ss">'+(isNew?'등록하기':'저장')+'</button></div></div>'
+     +'<label for="sl">배달앱 링크 (배민·요기요 공유 링크, 없어도 돼요)</label><input id="sl" value="'+esc(shop.link||'')+'" placeholder="https://..."><label for="sm">네이버 지도 주소 (메뉴판을 화면에 띄워요)</label><input id="sm" value="'+esc(shop.nid?naverMenuUrl(shop.nid):'')+'" placeholder="https://m.place.naver.com/…/1234567…"><small>네이버 지도에서 가게를 열고 주소창의 주소를 붙여 넣으세요. naver.me 짧은 주소는 열어서 바뀐 긴 주소를 넣어 주세요.</small><div style="margin-top:12px"><button class="btn primary" id="ss">'+(isNew?'등록하기':'저장')+'</button></div></div>'
      +(isNew?'<p class="muted">가게를 등록한 뒤에 메뉴를 넣을 수 있어요.</p>':
       '<div class="card"><h3>메뉴 ('+ms.length+')</h3>'+notes+'<p class="muted" style="margin:0 0 6px;font-size:13px">배달가를 넣으면 주문할 때 배달가로 계산해요. 비워 두면 매장가로 계산해요.</p><div id="ml">'+ms.map(m=>'<div class="mrow" data-mid="'+m.id+'"><input class="mn" maxlength="30" value="'+esc(m.name)+'" aria-label="메뉴 이름"><input class="mp" type="number" inputmode="numeric" value="'+m.price+'" aria-label="매장가"'+(m.ref?' style="background:#FFF6D6"':'')+' placeholder="매장가"><input class="md" type="number" inputmode="numeric" value="'+(m.dp||'')+'" aria-label="배달가" placeholder="배달가"><button class="btn sm danger" data-del>삭제</button></div>').join('')+'</div>'
       +'<div class="mrow"><input id="an" maxlength="30" placeholder="새 메뉴 이름"><input id="ap" type="number" inputmode="numeric" placeholder="매장가"><input id="ad" type="number" inputmode="numeric" placeholder="배달가"><button class="btn sm" id="aa">추가</button></div></div>'
@@ -346,8 +351,9 @@ async function viewShop(id){
       +'<button class="btn danger" id="ds">이 가게 삭제</button>'),{back:'#/shops'});
     $('#ss').onclick=async()=>{const name=$('#sn').value.trim();if(!name){toast('가게 이름을 써 주세요');return}
       const link=$('#sl').value.trim();if(link&&!safeUrl(link)){toast('링크는 https:// 로 시작해야 해요');return}
-      const sid=isNew?rid(8):id;await DB.update('shops/'+sid,{name,link,updatedAt:now()});if(isNew)await applyPreset(sid,name);toast('저장했어요');
-      if(isNew)location.hash='#/shop/'+sid;else{shop.name=name;shop.link=link}};
+      const nraw=$('#sm').value.trim(),nid=naverId(nraw);if(nraw&&!nid){toast('네이버 지도 주소에서 가게 번호를 못 찾았어요');return}
+      const sid=isNew?rid(8):id;await DB.update('shops/'+sid,{name,link,nid:nid||null,updatedAt:now()});if(isNew)await applyPreset(sid,name);toast('저장했어요');
+      if(isNew)location.hash='#/shop/'+sid;else{shop.name=name;shop.link=link;shop.nid=nid||null}};
     if(isNew)return;
     const reload=async()=>{shop=await DB.get('shops/'+id)||shop;draw()};
     $('#ml').addEventListener('change',async e=>{const row=e.target.closest('[data-mid]');if(!row)return;const name=row.querySelector('.mn').value.trim();if(!name){toast('이름을 비울 수 없어요');return}
@@ -369,7 +375,7 @@ async function viewNew(){
   const arr=Object.entries(shops).map(([id,s])=>({id,...s})).sort((a,b)=>(a.name||'').localeCompare(b.name||'','ko'));
   const lastRoster=ls.get('mwo_roster','');
   shell('<h2>주문방 만들기</h2><div class="card"><label for="sh">가게</label><select id="sh">'+arr.map(s=>'<option value="'+s.id+'">'+esc(s.name)+'</option>').join('')+'<option value="__new">+ 새 가게 등록하기</option></select><div style="margin-top:8px"><button class="btn sm" id="nbo" type="button">근처 가게 찾기</button></div>'
-   +'<div id="ns" '+(arr.length?'hidden':'')+'><label for="nn">가게 이름</label><input id="nn" maxlength="40" placeholder="예: 맛나분식"><label for="nl">배달앱 링크 (선택)</label><input id="nl" placeholder="https://..."></div>'
+   +'<div id="ns" '+(arr.length?'hidden':'')+'><label for="nn">가게 이름</label><input id="nn" maxlength="40" placeholder="예: 맛나분식"><label for="nl">배달앱 링크 (선택)</label><input id="nl" placeholder="https://..."><label for="nm2">네이버 지도 주소 (선택 · 메뉴판 화면용)</label><input id="nm2" placeholder="https://m.place.naver.com/…"></div>'
    +'<label for="ti">방 제목</label><input id="ti" maxlength="30" value="'+md(now())+' 점심 주문">'
    +'<label for="dl">주문 마감 시각 (선택)</label><input id="dl" type="time">'
    +'<label for="pn">방 비밀번호 (숫자 4자리)</label><input id="pn" maxlength="4" inputmode="numeric" value="'+pin4()+'">'
@@ -393,7 +399,7 @@ async function viewNew(){
     $('#mk').disabled=true;
     try{
       let have=0;
-      if(shopId==='__new'){shopId=rid(8);await DB.set('shops/'+shopId,{name:shopName,link:shopLink,updatedAt:now()});have=await applyPreset(shopId,shopName)}
+      if(shopId==='__new'){shopId=rid(8);await DB.set('shops/'+shopId,{name:shopName,link:shopLink,nid:naverId($('#nm2').value)||null,updatedAt:now()});have=await applyPreset(shopId,shopName)}
       else{have=menusOf(shops[shopId]).length;if(!have)have=await applyPreset(shopId,shopName)}
       if(!have){toast('이 가게는 메뉴가 없어요. 메뉴를 먼저 넣고 방을 열어 주세요');location.hash='#/shop/'+shopId;return}
       let code='';for(let i=0;i<6;i++){const c=rid(6);if(!(await DB.get('rooms/'+c))){code=c;break}}
@@ -437,7 +443,7 @@ function enterRoom(code,room0){
   // ── 주문자 화면 ──
   function buildOrder(){
     pane.className='split';const wp=document.querySelector('.wrap');if(wp)wp.classList.add('room');
-    pane.innerHTML='<div class="card" id="nameSec"></div><div id="menuSec"></div><div class="card" id="cartSec"></div>';
+    pane.innerHTML='<div class="card" id="navSec" hidden></div><div class="card" id="nameSec"></div><div id="menuSec"></div><div class="card" id="cartSec"></div>';renderNav(true);
     const name=ls.get('mwo_myname','');if(name)selectName(name,true);else{renderNameSec();renderMenuSec();renderCartSec()}
     $('#nameSec').addEventListener('click',e=>{
       const c=e.target.closest('[data-n]');if(c){selectName(c.dataset.n);return}
@@ -451,6 +457,13 @@ function enterRoom(code,room0){
     $('#cartSec').addEventListener('click',e=>{if(e.target.closest('#submit'))submitOrder();if(e.target.closest('#cancel'))cancelOrder()});
     $('#cartSec').addEventListener('input',e=>{if(e.target.id==='note')note=e.target.value});
   }
+  let navShown='',navOff=false;
+  function renderNav(force){const el=$('#navSec');if(!el)return;const id=shop&&shop.nid?String(shop.nid):'';
+    if(!force&&id===navShown)return;navShown=id;const wp=document.querySelector('.wrap');
+    if(!id){el.hidden=true;pane.classList.remove('nv');if(wp)wp.classList.remove('nv');return}
+    el.hidden=false;pane.classList.add('nv');if(wp)wp.classList.add('nv');el.classList.toggle('off',navOff);
+    el.innerHTML='<div class="nh"><span>네이버 지도 메뉴판</span><span><a class="btn sm" target="_blank" rel="noopener noreferrer" href="'+naverMenuUrl(id)+'">새 탭</a> <button class="btn sm" id="navt">'+(navOff?'펴기':'접기')+'</button></span></div><iframe title="네이버 지도 메뉴판" loading="lazy" referrerpolicy="no-referrer" src="'+naverMenuUrl(id)+'"></iframe>';
+    $('#navt').onclick=()=>{navOff=!navOff;renderNav(true)}}
   function selectName(n,quiet){me=n.trim().slice(0,12);ls.set('mwo_myname',me);typing=false;
     const o=(room.orders||{})[keyOf(me)];cart=o?clone(o.items||{}):{};note=o&&o.note||'';sig=mySig();
     renderNameSec();renderMenuSec();renderCartSec()}
@@ -527,14 +540,14 @@ function enterRoom(code,room0){
       const p=e.target.closest('[data-paid]');if(p)await DB.set('rooms/'+code+'/orders/'+p.dataset.paid+'/paid',p.checked)})}
 
   function setMode(m){mode=m;const seg=$('#seg');if(seg)seg.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.m===m));
-    if(m==='host'){pane.className='';renderHost()}else buildOrder()}
+    if(m==='host'){pane.className='';const wp=document.querySelector('.wrap');if(wp)wp.classList.remove('nv');navShown='\u0000';renderHost()}else buildOrder()}
   if(isHost()){$('#seg').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(b&&b.dataset.m!==mode)setMode(b.dataset.m)});hostEvents()}
 
   let first=true,unShop=null;
   const unRoom=DB.on('rooms/'+code,v=>{
     if(!v){pane.innerHTML='<div class="card">방이 지워졌어요.</div>';return}
     room=v;renderHead();
-    if(first){first=false;setMode(mode);unShop=DB.on('shops/'+room.shopId,s=>{shop=s||{menus:{}};if(isHost()&&!menusOf(shop).length&&presetFor(shop.name)&&!shop._ap){shop._ap=1;applyPreset(room.shopId,shop.name)}if(mode==='order')renderMenuSec()});return}
+    if(first){first=false;setMode(mode);unShop=DB.on('shops/'+room.shopId,s=>{shop=s||{menus:{}};if(isHost()&&!menusOf(shop).length&&presetFor(shop.name)&&!shop._ap){shop._ap=1;applyPreset(room.shopId,shop.name)}if(mode==='order'){renderNav();renderMenuSec()}});return}
     if(mode==='host')renderHost();
     else{if(mySig()!==sig){sig=mySig();renderMenuSec();renderCartSec()}if(!typing&&(room.roster||[]).length)renderNameSec()}});
   cleanup.push(()=>{unRoom();if(unShop)unShop()})}
