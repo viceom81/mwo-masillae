@@ -40,6 +40,10 @@ label{display:block;font-size:14px;color:var(--sub);margin:10px 0 4px}
 .chip.on{background:var(--soft);border-color:var(--main);color:var(--main-d);font-weight:700}
 .chip.dash{border-style:dashed;color:var(--sub)}
 .sec{margin:6px 2px 0}
+.wrap.room{max-width:980px}
+.lines{max-height:96px;overflow:auto}
+@media(min-width:860px){.split{display:grid;grid-template-columns:1fr 340px;gap:12px;align-items:start}.split #menuSec{grid-column:1;grid-row:1/span 2}.split #nameSec{grid-column:2;grid-row:1}.split #cartSec{grid-column:2;grid-row:2;position:sticky;top:8px}.split .lines{max-height:none}}
+@media(max-width:859px){.split #cartSec{position:sticky;bottom:0;z-index:5;box-shadow:0 -6px 14px rgba(0,0,0,.10)}.split .grid{grid-template-columns:repeat(3,1fr);gap:8px}.split .mcard{padding:8px 4px 6px}.split .mcard .mn{font-size:14px}.split #nameSec{padding:10px 12px}.split #nameSec h3{margin:0 0 6px;font-size:15px}.split #cartSec h3{margin:0 0 4px;font-size:15px}.split #note{display:none}}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
 .mcard{position:relative;background:#fff;border:1px solid var(--line);border-radius:14px;padding:10px 8px 8px;text-align:center;cursor:pointer;font:inherit;color:inherit;user-select:none}
 .mcard.on{border:2px solid var(--main);background:#FFFBF7}
@@ -388,7 +392,10 @@ async function viewNew(){
     const roster=parseRoster($('#ro').value);
     $('#mk').disabled=true;
     try{
-      if(shopId==='__new'){shopId=rid(8);await DB.set('shops/'+shopId,{name:shopName,link:shopLink,updatedAt:now()});await applyPreset(shopId,shopName)}
+      let have=0;
+      if(shopId==='__new'){shopId=rid(8);await DB.set('shops/'+shopId,{name:shopName,link:shopLink,updatedAt:now()});have=await applyPreset(shopId,shopName)}
+      else{have=menusOf(shops[shopId]).length;if(!have)have=await applyPreset(shopId,shopName)}
+      if(!have){toast('이 가게는 메뉴가 없어요. 메뉴를 먼저 넣고 방을 열어 주세요');location.hash='#/shop/'+shopId;return}
       let code='';for(let i=0;i<6;i++){const c=rid(6);if(!(await DB.get('rooms/'+c))){code=c;break}}
       if(!code){toast('잠시 뒤 다시 해 주세요');$('#mk').disabled=false;return}
       const room={title,shopId,shopName,shopLink,createdAt:now(),expiresAt:now()+ROOM_DAYS*86400000,deadline,pin,hostPin:pin4(),closed:false,roster};
@@ -423,12 +430,13 @@ function enterRoom(code,room0){
   function leftText(){if(room.closed)return'마감됨';if(!room.deadline)return'';const l=room.deadline-now();if(l<=0)return'마감됨';const m=Math.ceil(l/60000);return hm(room.deadline)+' 마감 · '+(m>=60?Math.floor(m/60)+'시간 ':'')+(m%60?m%60+'분 ':'')+'남음'}
   function renderHead(){
     const link=safeUrl(room.shopLink);const closed=isClosed(room);
-    $('#rh').innerHTML='<h2>'+esc(room.title)+'</h2><div class="tags"><span class="tag">'+esc(room.shopName)+'</span>'+(closed?'<span class="tag warn">마감됨</span>':(leftText()?'<span class="tag">'+leftText()+'</span>':''))+'<span class="tag">'+md(room.expiresAt)+'에 자동 삭제</span></div>'
+    $('#rh').innerHTML='<h2>'+esc(room.title)+'</h2><div class="tags"><span class="tag">📌 '+esc(room.shopName)+'</span>'+(closed?'<span class="tag warn">마감됨</span>':(leftText()?'<span class="tag">'+leftText()+'</span>':''))+'<span class="tag">'+md(room.expiresAt)+'에 자동 삭제</span></div>'
      +'<a class="btn'+(link?' primary':'')+' big" target="_blank" rel="noopener noreferrer" href="'+(link?esc(link):'https://search.naver.com/search.naver?query='+encodeURIComponent(room.shopName+' 메뉴'))+'">'+(link?'실제 메뉴판 보러 가기 ↗':'네이버에서 메뉴 찾기 ↗')+'</a>'}
   const tick=setInterval(()=>{if($('#rh'))renderHead();if(mySig()!==sig&&mode==='order'){sig=mySig();renderMenuSec();renderCartSec()}},30000);cleanup.push(()=>clearInterval(tick));
 
   // ── 주문자 화면 ──
   function buildOrder(){
+    pane.className='split';const wp=document.querySelector('.wrap');if(wp)wp.classList.add('room');
     pane.innerHTML='<div class="card" id="nameSec"></div><div id="menuSec"></div><div class="card" id="cartSec"></div>';
     const name=ls.get('mwo_myname','');if(name)selectName(name,true);else{renderNameSec();renderMenuSec();renderCartSec()}
     $('#nameSec').addEventListener('click',e=>{
@@ -466,7 +474,7 @@ function enterRoom(code,room0){
       +(closed?'':'<button class="mcard add" data-add>＋<span>메뉴 추가하기</span></button>')+'</div>'}
   function renderCartSec(){const el=$('#cartSec');if(!el)return;const items=Object.entries(cart),closed=isClosed(room);
     const total=items.reduce((s,[,i])=>s+i.p*i.q,0);const existing=!!(room.orders&&room.orders[keyOf(me)]);
-    el.innerHTML='<h3>내 주문'+(me?' · '+esc(me):'')+'</h3>'+(items.length?items.map(([id,i])=>'<div class="line"><span>'+esc(i.n)+' × '+i.q+'</span><b>'+won(i.p*i.q)+'</b></div>').join(''):'<p class="muted" style="margin:0 0 8px">메뉴 카드를 눌러 담아 보세요</p>')
+    el.innerHTML='<h3>내 주문'+(me?' · '+esc(me):'')+'</h3>'+(items.length?'<div class="lines">'+items.map(([id,i])=>'<div class="line"><span>'+esc(i.n)+' × '+i.q+'</span><b>'+won(i.p*i.q)+'</b></div>').join('')+'</div>':'<p class="muted" style="margin:0 0 8px">메뉴 카드를 눌러 담아 보세요</p>')
      +'<input id="note" maxlength="60" placeholder="요청사항 (예: 맵기 순한맛)" value="'+esc(note)+'" '+(closed?'disabled':'')+' style="margin-top:8px">'
      +'<button class="btn primary big" id="submit" style="margin-top:10px" '+(closed?'disabled':'')+'>'+(closed?'주문이 마감됐어요':(existing?'주문 수정하기':'주문하기'))+(total&&!closed?' · '+won(total):'')+'</button>'
      +(existing&&!closed?'<div style="margin-top:8px"><button class="btn ghost sm" id="cancel">내 주문 취소</button></div>':'')}
@@ -519,14 +527,14 @@ function enterRoom(code,room0){
       const p=e.target.closest('[data-paid]');if(p)await DB.set('rooms/'+code+'/orders/'+p.dataset.paid+'/paid',p.checked)})}
 
   function setMode(m){mode=m;const seg=$('#seg');if(seg)seg.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.m===m));
-    if(m==='host')renderHost();else buildOrder()}
+    if(m==='host'){pane.className='';renderHost()}else buildOrder()}
   if(isHost()){$('#seg').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(b&&b.dataset.m!==mode)setMode(b.dataset.m)});hostEvents()}
 
   let first=true,unShop=null;
   const unRoom=DB.on('rooms/'+code,v=>{
     if(!v){pane.innerHTML='<div class="card">방이 지워졌어요.</div>';return}
     room=v;renderHead();
-    if(first){first=false;setMode(mode);unShop=DB.on('shops/'+room.shopId,s=>{shop=s||{menus:{}};if(mode==='order')renderMenuSec()});return}
+    if(first){first=false;setMode(mode);unShop=DB.on('shops/'+room.shopId,s=>{shop=s||{menus:{}};if(isHost()&&!menusOf(shop).length&&presetFor(shop.name)&&!shop._ap){shop._ap=1;applyPreset(room.shopId,shop.name)}if(mode==='order')renderMenuSec()});return}
     if(mode==='host')renderHost();
     else{if(mySig()!==sig){sig=mySig();renderMenuSec();renderCartSec()}if(!typing&&(room.roster||[]).length)renderNameSec()}});
   cleanup.push(()=>{unRoom();if(unShop)unShop()})}
