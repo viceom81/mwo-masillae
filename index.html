@@ -304,20 +304,23 @@ async function searchOsm(o){
   return{items:items.slice(0,40),hasMore:false}}
 function openNearby(onPick){
   let cur=null,results=[],page=1,busy=false;
-  openModal('<h3>근처 가게 찾기</h3><p class="muted" style="margin:0 0 8px;font-size:14px">내 위치 주변에서 찾아요. 처음엔 위치 허용을 눌러 주세요.</p>'
+  openModal('<h3>근처 가게 찾기</h3><p class="muted" style="margin:0 0 8px;font-size:14px">내 위치 주변에서 찾아요.</p><div class="row" style="margin-bottom:8px"><button class="btn primary" id="nbg" type="button">📍 내 위치로 찾기</button></div>'
    +'<div class="chips" id="nbc">'+NB_CHIPS.map((c,i)=>'<button class="chip" data-c="'+i+'">'+c.l+'</button>').join('')+'</div>'
    +'<div class="row"><input id="nbq" maxlength="20" placeholder="가게·메뉴 이름 (선택)" autocomplete="off"><button class="btn" id="nbs">검색</button></div>'
+   +'<div class="row" style="margin-top:8px"><input id="nba" maxlength="30" placeholder="위치가 안 잡히면 동네 이름 (예: 검단신도시)" autocomplete="off"><button class="btn" id="nbaok" type="button">이 동네로</button></div>'
    +'<div class="row" style="margin-top:8px"><label for="nbr" style="margin:0;white-space:nowrap">반경</label><select id="nbr"><option value="500">500m</option><option value="1000" selected>1km</option><option value="2000">2km</option></select><button class="btn sm" id="nbx">닫기</button></div>'
    +'<p class="muted" id="nbm" style="font-size:14px;margin:10px 0 4px"></p><div id="nbl"></div>'
    +(KAKAO_JS_KEY?'':'<small>지도 데이터(OpenStreetMap)라 일부 가게가 빠질 수 있어요.</small>'));
   const box=$('#modal .box');
-  const msg=t=>{$('#nbm').textContent=t};
+  const msg=t=>{$('#nbm').textContent=t};let manual=null;
+  const geoFail='위치를 못 가져왔어요. "내 위치로 찾기"를 눌러 허용하거나, 아래에 동네 이름을 써 주세요. (허용이 막혀 있으면 주소창 왼쪽 자물쇠에서 위치를 허용으로 바꿔 주세요)';
+  async function geocode(q){const r=await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=kr&accept-language=ko&q='+encodeURIComponent(q));const j=await r.json();if(!j||!j[0])return null;return{lat:Number(j[0].lat),lng:Number(j[0].lon),t:now()}}
   async function run(p){
     if(busy)return;busy=true;const text=$('#nbq').value.trim();
     if(cur==null&&!text){msg('종류를 고르거나 이름을 써 주세요.');busy=false;return}
     msg('찾는 중…');let loc=null,note='';
-    try{loc=await getLoc()}catch(e){
-      if(!KAKAO_JS_KEY){msg('위치를 가져오지 못했어요. 주소창 왼쪽 자물쇠에서 위치를 허용으로 바꿔 주세요.');busy=false;return}
+    if(manual)loc=manual;else try{loc=await getLoc()}catch(e){
+      if(!KAKAO_JS_KEY){msg(geoFail);busy=false;return}
       note='위치 없이 이름으로만 찾았어요. 위치를 허용하면 가까운 순으로 나와요. '}
     const o={chip:cur!=null?NB_CHIPS[cur]:null,text,loc,radius:Number($('#nbr').value),page:p};
     try{const r=KAKAO_JS_KEY?await searchKakao(o):await searchOsm(o);
@@ -329,10 +332,16 @@ function openNearby(onPick){
     busy=false}
   box.addEventListener('click',e=>{
     const c=e.target.closest('[data-c]');if(c){cur=Number(c.dataset.c);box.querySelectorAll('[data-c]').forEach(x=>x.classList.toggle('on',x===c));run(1);return}
+    if(e.target.closest('#nbg')){manual=null;nbLoc=null;if(cur==null){cur=0;const c0=box.querySelector('[data-c="0"]');if(c0)c0.classList.add('on')}run(1);return}
+    if(e.target.closest('#nbaok')){const q=$('#nba').value.trim();if(!q){toast('동네 이름을 써 주세요');return}
+      msg('동네를 찾는 중…');geocode(q).then(l=>{if(!l){msg('그 동네를 못 찾았어요. 다른 이름으로 써 보세요.');return}manual=l;if(cur==null){cur=0;const c0=box.querySelector('[data-c="0"]');if(c0)c0.classList.add('on')}run(1)}).catch(()=>msg('동네를 찾지 못했어요. 잠시 뒤 다시 해 주세요.'));return}
     if(e.target.closest('#nbs')){run(1);return}if(e.target.closest('#nbx')){closeModal();return}
     if(e.target.closest('#nbmore')){run(page+1);return}
     const p=e.target.closest('[data-pick]');if(p){const it=results[Number(p.dataset.pick)];closeModal();onPick(it)}});
-  box.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='nbq')run(1)})}
+  box.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='nbq')run(1);if(e.key==='Enter'&&e.target.id==='nba')$('#nbaok').click()});
+  // 열자마자 위치를 자동으로 가져와 카페부터 보여줘요
+  msg('내 위치를 확인하는 중…');
+  getLoc().then(()=>{if(!$('#nbm'))return;cur=0;const c0=box.querySelector('[data-c="0"]');if(c0)c0.classList.add('on');run(1)}).catch(()=>{if($('#nbm'))msg(geoFail)})}
 
 // ───────── 가게 목록 / 편집 ─────────
 async function viewShops(){
