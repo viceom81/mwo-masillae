@@ -266,6 +266,13 @@ function editRoomModal(code,room,done){
     const up={title:title.slice(0,30),pin,deadline};if(deadline&&deadline>now())up.closed=false;
     if($('#ere').checked){up.expiresAt=now()+ROOM_DAYS*86400000;await DB.set('roomIndex/'+code,up.expiresAt)}
     await DB.update('rooms/'+code,up);closeModal();toast('저장했어요');if(done)done()}}
+function nearbySwitch(code,room){openNearby(async it=>{
+  const shops=(await DB.get('shops'))||{};const have=Object.entries(shops).find(([id,x])=>(x.name||'').trim()===it.name.trim());
+  let id,name=it.name.slice(0,40),link=safeUrl(it.url);
+  if(have){id=have[0];link=have[1].link||link}else{id=rid(8);await DB.set('shops/'+id,{name,link,updatedAt:now()})}
+  const cur=have?have[1]:{menus:{}};let n=menusOf(cur).length;if(!n)n=await applyPreset(id,name)||0;
+  await DB.update('rooms/'+code,{shopId:id,shopName:name,shopLink:link});
+  if(n){toast('가게를 '+name+'(으)로 바꿨어요')}else{toast('가게를 바꿨어요. 메뉴를 넣어 주세요');location.hash='#/shop/'+id}})}
 async function switchShopModal(code,room){
   const shops=(await DB.get('shops'))||{};const arr=Object.entries(shops).map(([id,s])=>({id,...s})).sort((a,b)=>(a.name||'').localeCompare(b.name||'','ko'));
   const n=Object.keys(room.orders||{}).length;
@@ -276,8 +283,7 @@ async function switchShopModal(code,room){
    +'<div class="acts" style="margin-top:14px"><button class="btn" id="swx">취소</button><button class="btn primary" id="swo">이 가게로 바꾸기</button></div>'
    +'<div style="margin-top:12px"><button class="btn danger sm" id="swd" type="button">고른 가게를 단골 목록에서 삭제</button></div>');
   const sel=$('#sws');sel.onchange=()=>{$('#swn').hidden=sel.value!=='__new'};$('#swx').onclick=closeModal;
-  $('#swf').onclick=()=>{closeModal();openNearby(it=>{openModalLater(it)})};
-  function openModalLater(it){switchShopModal(code,room).then(()=>{sel.value;const m=$('#sws');if(!m)return;const have=Object.entries(shops).find(([id,x])=>(x.name||'').trim()===it.name.trim());if(have){m.value=have[0]}else{m.value='__new';$('#swn').hidden=false;$('#swa').value=it.name.slice(0,40);$('#swb').value=safeUrl(it.url)}})}
+  $('#swf').onclick=()=>{closeModal();nearbySwitch(code,room)};
   $('#swd').onclick=async()=>{const id=sel.value;if(id==='__new'){toast('지울 가게를 골라 주세요');return}if(id===room.shopId){toast('지금 쓰는 가게는 지울 수 없어요. 다른 가게로 바꾼 뒤 지워 주세요');return}
     if(!confirm('"'+(shops[id]||{}).name+'" 가게와 메뉴를 모두 지울까요?'))return;await DB.remove('shops/'+id);toast('지웠어요');closeModal();switchShopModal(code,room)};
   $('#swo').onclick=async()=>{let id=sel.value,name='',link='',nid=null,nurl=null;
@@ -521,7 +527,9 @@ function enterRoom(code,room0){
   function renderHead(){
     const link=safeUrl(room.shopLink);const closed=isClosed(room);
     $('#rh').innerHTML='<h2>'+esc(room.title)+'</h2><div class="tags"><span class="tag">📌 '+esc(room.shopName)+'</span>'+(closed?'<span class="tag warn">마감됨</span>':(leftText()?'<span class="tag">'+leftText()+'</span>':''))+'<span class="tag">'+md(room.expiresAt)+'에 자동 삭제</span></div>'
-     +(link?'<a class="btn big" target="_blank" rel="noopener noreferrer" href="'+esc(link)+'">배달앱 링크 열기 ↗</a>':'')}
+     +(isHost()?'<div class="acts"><button class="btn" id="hsn">📍 근처에서 가게 바꾸기</button><button class="btn" id="hsl">목록·직접 추가</button></div>':'')
+     +(link?'<a class="btn big" target="_blank" rel="noopener noreferrer" href="'+esc(link)+'">배달앱 링크 열기 ↗</a>':'');
+    const a=$('#hsn'),b=$('#hsl');if(a)a.onclick=()=>nearbySwitch(code,room);if(b)b.onclick=()=>switchShopModal(code,room)}
   const tick=setInterval(()=>{if($('#rh'))renderHead();if(mySig()!==sig&&mode==='order'){sig=mySig();renderMenuSec();renderCartSec()}},30000);cleanup.push(()=>clearInterval(tick));
 
   // ── 주문자 화면 ──
@@ -615,7 +623,7 @@ function enterRoom(code,room0){
      +'<div class="acts"><button class="btn" data-act="cm">메뉴별 복사</button><button class="btn" data-act="cp">정산표 복사</button></div>'
      +'<button class="btn primary big" data-act="close">'+(closed?'다시 열기':'주문 마감하기')+'</button>'
      +'<div class="card"><h3>초대</h3><p class="muted" style="margin:0 0 6px;font-size:14px">방 코드 · 비밀번호 · 수합자 코드</p><div class="codebox">'+esc(code)+' · '+esc(room.pin)+' · <span style="color:var(--main-d)">'+esc(room.hostPin||'')+'</span></div><div style="margin-top:10px"><button class="btn primary" data-act="ci">초대 문구 복사</button></div><small>단톡방이나 쿨메신저에 붙여 넣으세요. 수합자 코드는 다른 기기에서 수합자로 들어올 때만 써요.</small></div>'
-     +'<div class="acts"><button class="btn" data-act="roster">명단 수정</button><button class="btn" data-act="redit">방 설정</button></div><div class="acts"><button class="btn" data-act="shopsw">가게 바꾸기·추가</button><a class="btn" href="#/shop/'+esc(room.shopId)+'">이 가게 메뉴판 관리</a></div>'
+     +'<div class="acts"><button class="btn" data-act="roster">명단 수정</button><button class="btn" data-act="redit">방 설정</button></div><div class="acts"><a class="btn" href="#/shop/'+esc(room.shopId)+'">이 가게 메뉴판 관리</a></div>'
      +'<button class="btn danger" data-act="delroom">이 방 지우기</button>'}
   function hostEvents(){
     pane.addEventListener('click',async e=>{const b=e.target.closest('[data-act]');
@@ -626,7 +634,7 @@ function enterRoom(code,room0){
       else if(a==='roster'){openModal('<h3>참여자 명단</h3><textarea id="rt">'+esc((room.roster||[]).join('\n'))+'</textarea><div class="acts" style="margin-top:12px"><button class="btn" id="rc">취소</button><button class="btn primary" id="rs">저장</button></div>');
         $('#rc').onclick=closeModal;$('#rs').onclick=async()=>{const r=parseRoster($('#rt').value);await DB.set('rooms/'+code+'/roster',r.length?r:null);ls.set('mwo_roster',r.join('\n'));closeModal();toast('저장했어요')}}
       else if(a==='redit')editRoomModal(code,room);
-      else if(a==='shopsw')switchShopModal(code,room);
+
       else if(a==='delroom'){if(!confirm('방과 주문 내용을 모두 지울까요? 되돌릴 수 없어요.'))return;await DB.remove('rooms/'+code);await DB.remove('roomIndex/'+code);
         ls.set('mwo_recent',(ls.get('mwo_recent',[])||[]).filter(r=>r.code!==code));location.hash='#/'}});
     pane.addEventListener('change',async e=>{const c=e.target.closest('[data-chk]');if(c){await DB.set('rooms/'+code+'/checks/'+c.dataset.chk,c.checked?true:null);return}
