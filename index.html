@@ -65,7 +65,9 @@ label{display:block;font-size:14px;color:var(--sub);margin:10px 0 4px}
 .seg{display:flex;gap:6px}.seg button{flex:1;min-height:40px;border:1px solid var(--line);background:#fff;border-radius:10px;font:inherit;cursor:pointer}.seg button.on{background:var(--main);border-color:var(--main);color:#fff;font-weight:700}
 .roomhead h2{margin:0}.tags{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
 .tag{font-size:13px;background:var(--soft);color:var(--main-d);border-radius:8px;padding:2px 8px}.tag.warn{background:#fde2de;color:var(--warn)}
-.mrow{display:grid;grid-template-columns:1fr 100px 60px;gap:6px;margin-bottom:6px}
+.mrow{display:grid;grid-template-columns:1fr 84px 84px 52px;gap:6px;margin-bottom:6px}
+.mrow .mn{grid-column:1/-1}.mrow.hd{display:block;margin:0 0 4px;font-size:12px;color:var(--sub)}
+.dpbadge{display:inline-block;margin-top:2px;padding:0 6px;border-radius:6px;font-size:11px;color:#0b5d3b;background:#D7F2E3}
 .acts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .codebox{font-size:22px;letter-spacing:3px;font-weight:700}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#2B2118;color:#fff;padding:10px 18px;border-radius:22px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:50;max-width:90%}
@@ -192,7 +194,7 @@ async function sweepExpired(){
   ls.set('mwo_recent',(ls.get('mwo_recent',[])||[]).filter(r=>r.expiresAt>now()))}
 
 // ───────── 공통 ─────────
-const menusOf=s=>Object.entries((s&&s.menus)||{}).map(([id,m])=>({id,name:m.name,price:Number(m.price)||0,t:m.t||0,ref:!!m.ref})).sort((a,b)=>a.t-b.t||a.name.localeCompare(b.name,'ko'));
+const menusOf=s=>Object.entries((s&&s.menus)||{}).map(([id,m])=>({id,name:m.name,price:Number(m.price)||0,t:m.t||0,dp:Number(m.dp)||0,ref:!!m.ref})).sort((a,b)=>a.t-b.t||a.name.localeCompare(b.name,'ko'));
 // 이름이 알려진 프랜차이즈는 기본 메뉴를 '참고가'로 넣어요(가격은 매장·배달앱과 다를 수 있음, 2026-12 기준 공개 자료)
 const FRANCHISE=[
  {re:/메가(mgc|엠지씨)?커피|메가mgc|메가엠지씨/,menus:[['아메리카노(HOT)',1700],['아이스 아메리카노',2000],['할메가커피',2300],['왕할메가커피',3400],['큐브라떼',4200],['퐁크러쉬',3900]]},
@@ -200,6 +202,7 @@ const FRANCHISE=[
  {re:/빽다방/,menus:[['아메리카노(HOT)',1700],['아이스 아메리카노',2000],['카페라떼',3200],['카라멜마키아또',3700],['카페모카',3900]]}];
 const presetFor=name=>{const n=String(name||'').replace(/\s/g,'').toLowerCase();const f=FRANCHISE.find(x=>x.re.test(n));return f?f.menus:null};
 async function applyPreset(sid,name){const p=presetFor(name);if(!p)return 0;const up={};p.forEach((m,i)=>{up['menus/'+rid(6)]={name:m[0],price:m[1],t:now()+i,ref:true}});await DB.update('shops/'+sid,up);return p.length}
+const eff=m=>m.dp>0?m.dp:m.price;
 const isClosed=r=>!!(r.closed||(r.deadline&&now()>r.deadline));
 function parseMenus(text){text=String(text||'').trim();if(!text)return{menus:[]};
   if(/^[\[{]/.test(text)){try{const j=JSON.parse(text);const arr=Array.isArray(j)?j:(j.menus||[]);
@@ -333,8 +336,8 @@ async function viewShop(id){
     shell('<h2>'+(isNew?'새 가게 등록':'가게 정보')+'</h2><div class="card"><label for="sn">가게 이름</label><input id="sn" maxlength="40" value="'+esc(shop.name)+'" placeholder="예: 맛나분식">'
      +'<label for="sl">배달앱 링크 (배민·요기요 공유 링크, 없어도 돼요)</label><input id="sl" value="'+esc(shop.link||'')+'" placeholder="https://..."><div style="margin-top:12px"><button class="btn primary" id="ss">'+(isNew?'등록하기':'저장')+'</button></div></div>'
      +(isNew?'<p class="muted">가게를 등록한 뒤에 메뉴를 넣을 수 있어요.</p>':
-      '<div class="card"><h3>메뉴 ('+ms.length+')</h3>'+notes+'<div id="ml">'+ms.map(m=>'<div class="mrow" data-mid="'+m.id+'"><input class="mn" maxlength="30" value="'+esc(m.name)+'" aria-label="메뉴 이름"><input class="mp" type="number" inputmode="numeric" value="'+m.price+'" aria-label="가격"'+(m.ref?' style="background:#FFF6D6"':'')+'><button class="btn sm danger" data-del>삭제</button></div>').join('')+'</div>'
-      +'<div class="mrow"><input id="an" maxlength="30" placeholder="새 메뉴 이름"><input id="ap" type="number" inputmode="numeric" placeholder="가격"><button class="btn sm" id="aa">추가</button></div></div>'
+      '<div class="card"><h3>메뉴 ('+ms.length+')</h3>'+notes+'<p class="muted" style="margin:0 0 6px;font-size:13px">배달가를 넣으면 주문할 때 배달가로 계산해요. 비워 두면 매장가로 계산해요.</p><div id="ml">'+ms.map(m=>'<div class="mrow" data-mid="'+m.id+'"><input class="mn" maxlength="30" value="'+esc(m.name)+'" aria-label="메뉴 이름"><input class="mp" type="number" inputmode="numeric" value="'+m.price+'" aria-label="매장가"'+(m.ref?' style="background:#FFF6D6"':'')+' placeholder="매장가"><input class="md" type="number" inputmode="numeric" value="'+(m.dp||'')+'" aria-label="배달가" placeholder="배달가"><button class="btn sm danger" data-del>삭제</button></div>').join('')+'</div>'
+      +'<div class="mrow"><input id="an" maxlength="30" placeholder="새 메뉴 이름"><input id="ap" type="number" inputmode="numeric" placeholder="매장가"><input id="ad" type="number" inputmode="numeric" placeholder="배달가"><button class="btn sm" id="aa">추가</button></div></div>'
       +'<div class="card"><h3>메뉴 한꺼번에 넣기</h3><p class="muted" style="margin:0 0 6px;font-size:14px">한 줄에 하나씩 "메뉴이름 가격"으로 붙여 넣거나, Claude가 만들어 준 JSON을 그대로 붙여 넣어요.</p><textarea id="bt" placeholder="김치찌개 9000&#10;제육덮밥 9500"></textarea><div style="margin-top:8px"><button class="btn" id="bb">넣기</button></div></div>'
       +'<button class="btn danger" id="ds">이 가게 삭제</button>'),{back:'#/shops'});
     $('#ss').onclick=async()=>{const name=$('#sn').value.trim();if(!name){toast('가게 이름을 써 주세요');return}
@@ -344,10 +347,10 @@ async function viewShop(id){
     if(isNew)return;
     const reload=async()=>{shop=await DB.get('shops/'+id)||shop;draw()};
     $('#ml').addEventListener('change',async e=>{const row=e.target.closest('[data-mid]');if(!row)return;const name=row.querySelector('.mn').value.trim();if(!name){toast('이름을 비울 수 없어요');return}
-      await DB.update('shops/'+id+'/menus/'+row.dataset.mid,{name,price:Math.max(0,Number(row.querySelector('.mp').value)||0),ref:null});toast('고쳤어요')});
+      await DB.update('shops/'+id+'/menus/'+row.dataset.mid,{name,price:Math.max(0,Number(row.querySelector('.mp').value)||0),dp:Math.max(0,Number(row.querySelector('.md').value)||0)||null,ref:null});toast('고쳤어요')});
     $('#ml').addEventListener('click',async e=>{if(!e.target.closest('[data-del]'))return;const row=e.target.closest('[data-mid]');if(!confirm('이 메뉴를 지울까요?'))return;await DB.remove('shops/'+id+'/menus/'+row.dataset.mid);reload()});
     $('#aa').onclick=async()=>{const name=$('#an').value.trim();if(!name){toast('메뉴 이름을 써 주세요');return}
-      await DB.set('shops/'+id+'/menus/'+rid(6),{name,price:Math.max(0,Number($('#ap').value)||0),t:now()});reload()};
+      await DB.set('shops/'+id+'/menus/'+rid(6),{name,price:Math.max(0,Number($('#ap').value)||0),dp:Math.max(0,Number($('#ad').value)||0)||null,t:now()});reload()};
     $('#bb').onclick=async()=>{const r=parseMenus($('#bt').value);if(!r.menus.length){toast('읽을 수 있는 메뉴가 없어요. "이름 가격" 형식인지 봐 주세요');return}
       const have=new Set(menusOf(shop).map(m=>m.name.toLowerCase()));const up={};let n=0;
       r.menus.forEach((m,i)=>{if(have.has(m.name.toLowerCase()))return;have.add(m.name.toLowerCase());up['menus/'+rid(6)]={name:m.name,price:m.price,t:now()+i};n++});
@@ -452,13 +455,13 @@ function enterRoom(code,room0){
   function setQty(mid,d){const m=((shop&&shop.menus)||{})[mid];if(!m)return;
     if(!me){toast('먼저 이름을 골라 주세요');const n=$('#nameSec');if(n&&n.scrollIntoView)n.scrollIntoView({behavior:'smooth'});return}
     if(isClosed(room)){toast('주문이 마감됐어요');return}
-    const c=cart[mid]||{n:m.name,p:Number(m.price)||0,q:0};c.q=Math.max(0,Math.min(20,c.q+d));
+    const c=cart[mid]||{n:m.name,p:(Number(m.dp)>0?Number(m.dp):Number(m.price))||0,q:0};c.q=Math.max(0,Math.min(20,c.q+d));
     if(c.q===0)delete cart[mid];else cart[mid]=c;renderMenuSec();renderCartSec()}
   function renderMenuSec(){const el=$('#menuSec');if(!el)return;
     if(!shop){el.innerHTML='<div class="card muted">메뉴를 불러오는 중…</div>';return}
     const list=menusOf(shop),closed=isClosed(room);
-    el.innerHTML='<h3 class="sec">메뉴 고르기</h3>'+(list.length?'':'<div class="card muted" style="margin-bottom:8px">아직 등록된 메뉴가 없어요. 위 메뉴판 링크를 보고 "메뉴 추가하기"로 첫 메뉴를 넣어 주세요.</div>')+(list.some(m=>m.ref)?'<p class="muted" style="margin:0 0 6px;font-size:13px">"참고가"는 매장·배달앱 가격과 다를 수 있어요.</p>':'')+'<div class="grid">'+list.map(m=>{const q=(cart[m.id]||{}).q||0;
-      return'<div class="mcard'+(q?' on':'')+'" data-mid="'+m.id+'" role="button" tabindex="0" aria-label="'+esc(m.name)+' '+won(m.price)+'"><div class="ic">'+icon(kindOf(m.name))+'</div><div class="mn">'+esc(m.name)+'</div><div class="mp">'+won(m.price)+'</div>'+(m.ref?'<div class="refbadge">참고가</div>':'')
+    el.innerHTML='<h3 class="sec">메뉴 고르기</h3>'+(list.length?'':'<div class="card muted" style="margin-bottom:8px">아직 등록된 메뉴가 없어요. 위 메뉴판 링크를 보고 "메뉴 추가하기"로 첫 메뉴를 넣어 주세요.</div>')+(list.some(m=>m.ref&&!m.dp)?'<p class="muted" style="margin:0 0 6px;font-size:13px">"참고가"는 매장·배달앱 가격과 다를 수 있어요.</p>':'')+'<div class="grid">'+list.map(m=>{const q=(cart[m.id]||{}).q||0;
+      return'<div class="mcard'+(q?' on':'')+'" data-mid="'+m.id+'" role="button" tabindex="0" aria-label="'+esc(m.name)+' '+won(eff(m))+'"><div class="ic">'+icon(kindOf(m.name))+'</div><div class="mn">'+esc(m.name)+'</div><div class="mp">'+won(eff(m))+'</div>'+(m.dp?'<div class="dpbadge">배달가</div>':(m.ref?'<div class="refbadge">참고가</div>':''))
        +(q?'<div class="qty"><button data-d="-1" aria-label="하나 빼기">−</button><b>'+q+'</b><button data-d="1" aria-label="하나 더">+</button></div>':'')+'</div>'}).join('')
       +(closed?'':'<button class="mcard add" data-add>＋<span>메뉴 추가하기</span></button>')+'</div>'}
   function renderCartSec(){const el=$('#cartSec');if(!el)return;const items=Object.entries(cart),closed=isClosed(room);
@@ -475,7 +478,7 @@ function enterRoom(code,room0){
     try{await DB.set('rooms/'+code+'/orders/'+k,{name:me,items,note:note.trim().slice(0,60),total,paid:!!(prev&&prev.paid),at:now()});toast('주문했어요!')}catch(e){toast('주문을 저장하지 못했어요')}}
   async function cancelOrder(){if(!confirm('내 주문을 취소할까요?'))return;await DB.remove('rooms/'+code+'/orders/'+keyOf(me));cart={};note='';toast('취소했어요')}
   function addMenuDialog(){
-    openModal('<h3>메뉴 추가</h3><p class="muted" style="margin:0 0 4px;font-size:14px">메뉴판에서 본 그대로 적어 주세요. 다음 사람은 눌러서 고르기만 해요.</p><label for="mnm">메뉴 이름</label><input id="mnm" maxlength="30"><label for="mpr">가격(원)</label><input id="mpr" type="number" inputmode="numeric"><div class="acts" style="margin-top:14px"><button class="btn" id="mc">취소</button><button class="btn primary" id="mo">추가</button></div>');
+    openModal('<h3>메뉴 추가</h3><p class="muted" style="margin:0 0 4px;font-size:14px">메뉴판에서 본 그대로 적어 주세요. 다음 사람은 눌러서 고르기만 해요.</p><label for="mnm">메뉴 이름</label><input id="mnm" maxlength="30"><label for="mpr">가격(원) · 배달앱에 보이는 가격</label><input id="mpr" type="number" inputmode="numeric"><div class="acts" style="margin-top:14px"><button class="btn" id="mc">취소</button><button class="btn primary" id="mo">추가</button></div>');
     $('#mc').onclick=closeModal;
     $('#mo').onclick=async()=>{const name=$('#mnm').value.trim();const price=Number($('#mpr').value);if(!name){toast('이름을 써 주세요');return}if(!(price>=0)||$('#mpr').value===''){toast('가격을 써 주세요');return}
       const dup=menusOf(shop).find(m=>m.name.toLowerCase()===name.toLowerCase());if(dup){closeModal();toast('이미 있는 메뉴예요');return}
