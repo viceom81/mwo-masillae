@@ -15,6 +15,10 @@
     "roomIndex": {
       ".read": true,
       ".write": true
+    },
+    "admin": {
+      ".read": true,
+      ".write": true
     }
   }
 }

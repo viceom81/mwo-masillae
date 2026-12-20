@@ -242,7 +242,7 @@ function shell(html,opts={}){
 let cleanup=[],navTok=0;
 function route(){cleanup.forEach(f=>{try{f()}catch(e){}});cleanup=[];navTok++;closeModal();
   const [a,b]=location.hash.replace(/^#\/?/,'').split('/');
-  if(a==='new')return viewNew();if(a==='shops')return viewShops();if(a==='shop')return viewShop(b);if(a==='r')return viewRoom(b);viewHome()}
+  if(a==='admin')return viewAdmin();if(a==='new')return viewNew();if(a==='shops')return viewShops();if(a==='shop')return viewShop(b);if(a==='r')return viewRoom(b);viewHome()}
 window.addEventListener('hashchange',route);
 
 // ───────── 홈 ─────────
@@ -252,9 +252,43 @@ function viewHome(){
    +'<a class="btn primary big" href="#/new">주문방 만들기</a>'
    +'<div class="card"><h3>방에 들어가기</h3><div class="row"><input id="jc" maxlength="6" placeholder="방 코드 6자리" autocapitalize="off" autocomplete="off"><button class="btn" id="jb">입장</button></div></div>'
    +(rec.length?'<div class="card"><h3>최근 방</h3>'+rec.map(r=>'<a class="rrow" href="#/r/'+esc(r.code)+'"><span>'+esc(r.title)+'</span><small>'+esc(r.shopName)+' · '+(r.host?'내가 연 방':'참여한 방')+' · '+md(r.expiresAt)+'까지</small></a>').join('')+'</div>':'')
-   +'<a class="btn ghost" href="#/shops">단골 가게 관리</a>');
+   +'<a class="btn ghost" href="#/shops">단골 가게 관리</a><a class="btn ghost" href="#/admin">관리자 · 모든 방 관리</a>');
   const go=()=>{const c=$('#jc').value.trim().toLowerCase();if(c.length<4){toast('방 코드를 확인해 주세요');return}location.hash='#/r/'+c};
   $('#jb').onclick=go;$('#jc').onkeydown=e=>{if(e.key==='Enter')go()}}
+
+// ───────── 방 설정 수정 · 관리자 ─────────
+function editRoomModal(code,room,done){
+  const dv=room.deadline?(()=>{const d=new Date(room.deadline);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')})():'';
+  openModal('<h3>방 설정</h3><label for="ert">방 제목</label><input id="ert" maxlength="30" value="'+esc(room.title)+'"><label for="erd">주문 마감 시각 (비우면 없음)</label><input id="erd" type="time" value="'+dv+'"><label for="erp">방 비밀번호 (숫자 4자리)</label><input id="erp" maxlength="4" inputmode="numeric" value="'+esc(room.pin)+'"><label style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="ere" style="width:auto"> 보관 기간을 오늘부터 '+ROOM_DAYS+'일로 연장</label><div class="acts" style="margin-top:14px"><button class="btn" id="erc">취소</button><button class="btn primary" id="ers">저장</button></div>');
+  $('#erc').onclick=closeModal;
+  $('#ers').onclick=async()=>{const title=$('#ert').value.trim()||room.title;const pin=$('#erp').value.trim();if(!/^\d{4}$/.test(pin)){toast('비밀번호는 숫자 4자리예요');return}
+    let deadline=null;const v=$('#erd').value;if(v){const d=new Date();const [h,m]=v.split(':');d.setHours(+h,+m,0,0);if(d.getTime()<now())d.setDate(d.getDate()+1);deadline=d.getTime()}
+    const up={title:title.slice(0,30),pin,deadline};if(deadline&&deadline>now())up.closed=false;
+    if($('#ere').checked){up.expiresAt=now()+ROOM_DAYS*86400000;await DB.set('roomIndex/'+code,up.expiresAt)}
+    await DB.update('rooms/'+code,up);closeModal();toast('저장했어요');if(done)done()}}
+const adminHash=p=>{let h1=0xdeadbeef,h2=0x41c6ce57;const t='mwo|'+p;for(let i=0;i<t.length;i++){const c=t.charCodeAt(i);h1=Math.imul(h1^c,2654435761);h2=Math.imul(h2^c,1597334677)}
+  h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);return String(4294967296*(2097151&h2)+(h1>>>0))};
+async function viewAdmin(){
+  const t=navTok;shell('<p class="muted">불러오는 중…</p>',{back:'#/'});
+  const saved=await DB.get('admin/h');if(t!==navTok)return;
+  if(ls.get('mwo_admin_ok','')!==(saved||'-')||!saved){
+    shell('<h2>관리자</h2><div class="card"><label for="ap1">'+(saved?'관리자 비밀번호':'관리자 비밀번호를 정해 주세요 (4자리 이상)')+'</label><input id="ap1" type="password" autocomplete="off"><div style="margin-top:12px"><button class="btn primary big" id="apb">'+(saved?'들어가기':'정하고 들어가기')+'</button></div></div>',{back:'#/'});
+    const go=async()=>{const v=$('#ap1').value;if(v.length<4){toast('4자리 이상이어야 해요');return}const h=adminHash(v);
+      if(!saved){await DB.set('admin/h',h);ls.set('mwo_admin_ok',h);viewAdmin();return}
+      if(h===saved){ls.set('mwo_admin_ok',h);viewAdmin()}else toast('비밀번호가 맞지 않아요')};
+    $('#apb').onclick=go;$('#ap1').onkeydown=e=>{if(e.key==='Enter')go()};return}
+  const idx=(await DB.get('roomIndex'))||{};if(t!==navTok)return;
+  const rooms=(await Promise.all(Object.keys(idx).map(async c=>{const r=await DB.get('rooms/'+c);return r?{code:c,...r}:null}))).filter(Boolean).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));if(t!==navTok)return;
+  const sum=r=>Object.values(r.orders||{}).reduce((s,o)=>s+(o.total||0),0),cnt=r=>Object.keys(r.orders||{}).length;
+  shell('<h2>관리자 · 모든 방</h2><p class="muted" style="margin:0">방 '+rooms.length+'개 · 7일이 지나면 자동으로 지워져요</p>'
+   +(rooms.length?rooms.map(r=>'<div class="card" data-code="'+esc(r.code)+'"><b>'+esc(r.title)+'</b><div class="tags" style="margin:6px 0"><span class="tag">'+esc(r.shopName)+'</span><span class="tag'+(isClosed(r)?' warn':'')+'">'+(isClosed(r)?'마감됨':'열려 있음')+'</span><span class="tag">'+cnt(r)+'명 · '+won(sum(r))+'</span><span class="tag">'+md(r.createdAt)+' 생성 · '+md(r.expiresAt)+' 삭제</span></div><div class="acts"><button class="btn primary" data-a="open">관리하기</button><button class="btn" data-a="edit">수정</button><button class="btn danger" data-a="del">삭제</button></div></div>').join(''):'<div class="card muted">열려 있는 방이 없어요.</div>')
+   +'<div class="acts"><button class="btn" id="aout">관리자 로그아웃</button></div>',{back:'#/'});
+  $('#aout').onclick=()=>{ls.set('mwo_admin_ok','');viewAdmin()};
+  document.querySelectorAll('[data-code]').forEach(card=>card.addEventListener('click',async e=>{const b=e.target.closest('[data-a]');if(!b)return;const code=card.dataset.code,r=rooms.find(x=>x.code===code);
+    if(b.dataset.a==='open'){ls.set('mwo_host_'+code,true);ls.set('mwo_pin_'+code,r.pin);location.hash='#/r/'+code}
+    else if(b.dataset.a==='edit')editRoomModal(code,r,viewAdmin);
+    else if(b.dataset.a==='del'){if(!confirm('"'+r.title+'" 방과 주문 내용을 모두 지울까요? 되돌릴 수 없어요.'))return;await DB.remove('rooms/'+code);await DB.remove('roomIndex/'+code);
+      ls.set('mwo_recent',(ls.get('mwo_recent',[])||[]).filter(x=>x.code!==code));toast('지웠어요');viewAdmin()}}))}
 
 // ───────── 근처 가게 찾기 ─────────
 const NB_CHIPS=[
@@ -560,7 +594,7 @@ function enterRoom(code,room0){
      +'<div class="acts"><button class="btn" data-act="cm">메뉴별 복사</button><button class="btn" data-act="cp">정산표 복사</button></div>'
      +'<button class="btn primary big" data-act="close">'+(closed?'다시 열기':'주문 마감하기')+'</button>'
      +'<div class="card"><h3>초대</h3><p class="muted" style="margin:0 0 6px;font-size:14px">방 코드 · 비밀번호 · 수합자 코드</p><div class="codebox">'+esc(code)+' · '+esc(room.pin)+' · <span style="color:var(--main-d)">'+esc(room.hostPin||'')+'</span></div><div style="margin-top:10px"><button class="btn primary" data-act="ci">초대 문구 복사</button></div><small>단톡방이나 쿨메신저에 붙여 넣으세요. 수합자 코드는 다른 기기에서 수합자로 들어올 때만 써요.</small></div>'
-     +'<div class="acts"><button class="btn" data-act="roster">명단 수정</button><a class="btn" href="#/shop/'+esc(room.shopId)+'">메뉴판 관리</a></div>'
+     +'<div class="acts"><button class="btn" data-act="roster">명단 수정</button><button class="btn" data-act="redit">방 설정</button></div><a class="btn" href="#/shop/'+esc(room.shopId)+'">메뉴판 관리</a>'
      +'<button class="btn danger" data-act="delroom">이 방 지우기</button>'}
   function hostEvents(){
     pane.addEventListener('click',async e=>{const b=e.target.closest('[data-act]');
@@ -570,6 +604,7 @@ function enterRoom(code,room0){
       else if(a==='close'){if(isClosed(room))await DB.update('rooms/'+code,{closed:false,deadline:null});else{if(!confirm('주문을 마감할까요? 마감하면 더 못 바꿔요.'))return;await DB.update('rooms/'+code,{closed:true})}}
       else if(a==='roster'){openModal('<h3>참여자 명단</h3><textarea id="rt">'+esc((room.roster||[]).join('\n'))+'</textarea><div class="acts" style="margin-top:12px"><button class="btn" id="rc">취소</button><button class="btn primary" id="rs">저장</button></div>');
         $('#rc').onclick=closeModal;$('#rs').onclick=async()=>{const r=parseRoster($('#rt').value);await DB.set('rooms/'+code+'/roster',r.length?r:null);ls.set('mwo_roster',r.join('\n'));closeModal();toast('저장했어요')}}
+      else if(a==='redit')editRoomModal(code,room);
       else if(a==='delroom'){if(!confirm('방과 주문 내용을 모두 지울까요? 되돌릴 수 없어요.'))return;await DB.remove('rooms/'+code);await DB.remove('roomIndex/'+code);
         ls.set('mwo_recent',(ls.get('mwo_recent',[])||[]).filter(r=>r.code!==code));location.hash='#/'}});
     pane.addEventListener('change',async e=>{const c=e.target.closest('[data-chk]');if(c){await DB.set('rooms/'+code+'/checks/'+c.dataset.chk,c.checked?true:null);return}
