@@ -2087,7 +2087,7 @@ function route() {
   const guard = r => { if (r && r.catch) r.catch(e => { console.warn(e); if (tok === navTok) showLoadError('화면을 불러오지 못했어요'); }); return r; };
   const [a, b] = location.hash.replace(/^#\/?/, '').split('/');
   if (a === 'admin') return guard(viewAdmin());
-  if (a === 'new') return guard(viewNew());
+  if (a === 'new') return guard(viewNew(b));
   if (a === 'shops') return guard(viewShops());
   if (a === 'shop') return guard(viewShop(b));
   if (a === 'r') return guard(viewRoom(b));
@@ -2352,6 +2352,8 @@ function viewHome() {
       '<div class="card-hd"><div><h3 class="card-title">방 코드로 바로 입장</h3><p class="card-sub">전달받은 링크를 누르거나 방 코드를 입력하세요</p></div></div>' +
       '<div class="row"><input id="jc" maxlength="200" placeholder="방 코드 입력 (예: ab3k9x)" autocapitalize="off" autocomplete="off"><button class="btn dark" id="jb">입장하기</button></div>' +
     '</div>' +
+    ((ls.get('mwo_myshops', []) || []).length ? '<div class="card"><div class="card-hd"><div><h3 class="card-title">자주 여는 가게로 바로 시작</h3><p class="card-sub">누르면 가게가 골라진 채로 방 만들기가 열려요</p></div></div><div class="chips">' +
+      (ls.get('mwo_myshops', []) || []).map(x => '<a class="chip" href="#/new/' + esc(x.id) + '">☕ ' + esc(x.name) + '</a>').join('') + '</div></div>' : '') +
     (rec.length ? '<div class="card"><div class="card-hd"><h3 class="card-title">최근 참여한 주문방</h3><button class="btn xs ghost" id="clrRec">기록 비우기</button></div>' +
       rec.map(r =>
         '<a class="list-row" href="#/r/' + esc(r.code) + '">' +
@@ -2410,7 +2412,7 @@ function viewHome() {
 // ═══════════════════════════════════════════════════════════════
 // 10. 주문방 만들기 (#/new)
 // ═══════════════════════════════════════════════════════════════
-async function viewNew() {
+async function viewNew(preShop) {
   const t = navTok;
   loadingShell('#/');
   const [shopsObj, sharedRosters] = await Promise.all([DB.get('shops'), getSharedRosters()]);
@@ -2529,6 +2531,7 @@ async function viewNew() {
   };
   sel.onchange = () => { $('#ns').hidden = sel.value !== '__new'; if (sel.value !== '__new') picked = null; pendingMenuRule = null; renderNewRuleSummary(); gateMk(); };
   gateMk();
+  if (preShop && shops[preShop]) { sel.value = preShop; sel.dispatchEvent(new Event('change')); }
   const pnb = $('#pnShow');
   if (pnb) pnb.onclick = () => { const i = $('#pn'); const show = i.type === 'password'; i.type = show ? 'text' : 'password'; pnb.textContent = show ? '가리기' : '보기'; };
   $$('#dlChips [data-dl]').forEach(b => {
@@ -3186,6 +3189,11 @@ function enterRoom(code, room0) {
     const rec = (ls.get('mwo_recent', []) || []).filter(r => r && r.code !== code);
     rec.unshift({ code, title: room.title, shopName: room.shopName, expiresAt: room.expiresAt, host: isHost() });
     ls.set('mwo_recent', rec.slice(0, 12));
+    if (isHost() && room.shopId) {
+      const sl = (ls.get('mwo_myshops', []) || []).filter(x => x && x.id !== room.shopId);
+      sl.unshift({ id: room.shopId, name: room.shopName });
+      ls.set('mwo_myshops', sl.slice(0, 4));
+    }
   };
   syncRecent();
 
