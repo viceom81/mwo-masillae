@@ -315,7 +315,7 @@ function openNearby(onPick){
    +(KAKAO_JS_KEY?'':'<small>지도 데이터(OpenStreetMap)라 일부 가게가 빠질 수 있어요.</small>'));
   const box=$('#modal .box');
   const msg=t=>{$('#nbm').textContent=t};let manual=null;
-  const geoFail='위치를 못 가져왔어요. "내 위치로 찾기"를 눌러 허용하거나, 아래에 동네 이름을 써 주세요. (허용이 막혀 있으면 주소창 왼쪽 자물쇠에서 위치를 허용으로 바꿔 주세요)';
+  const geoFail='이 기기에서는 위치를 못 가져왔어요. 아래 칸에 동네 이름을 쓰고 "이 동네로"를 눌러 주세요. (컴퓨터는 위치가 막혀 있는 경우가 많아요)';
   async function geocode(q){const r=await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=kr&accept-language=ko&q='+encodeURIComponent(q));const j=await r.json();if(!j||!j[0])return null;return{lat:Number(j[0].lat),lng:Number(j[0].lon),t:now()}}
   async function run(p){
     if(busy)return;busy=true;const text=$('#nbq').value.trim();
@@ -336,14 +336,18 @@ function openNearby(onPick){
     const c=e.target.closest('[data-c]');if(c){cur=Number(c.dataset.c);box.querySelectorAll('[data-c]').forEach(x=>x.classList.toggle('on',x===c));run(1);return}
     if(e.target.closest('#nbg')){manual=null;nbLoc=null;if(cur==null){cur=0;const c0=box.querySelector('[data-c="0"]');if(c0)c0.classList.add('on')}run(1);return}
     if(e.target.closest('#nbaok')){const q=$('#nba').value.trim();if(!q){toast('동네 이름을 써 주세요');return}
-      msg('동네를 찾는 중…');geocode(q).then(l=>{if(!l){msg('그 동네를 못 찾았어요. 다른 이름으로 써 보세요.');return}manual=l;if(cur==null){cur=0;const c0=box.querySelector('[data-c="0"]');if(c0)c0.classList.add('on')}run(1)}).catch(()=>msg('동네를 찾지 못했어요. 잠시 뒤 다시 해 주세요.'));return}
+      msg('동네를 찾는 중…');geocode(q).then(l=>{if(!l){msg('그 동네를 못 찾았어요. 다른 이름으로 써 보세요.');return}manual=l;ls.set('mwo_area',q);if(cur==null){cur=0;const c0=box.querySelector('[data-c="0"]');if(c0)c0.classList.add('on')}run(1)}).catch(()=>msg('동네를 찾지 못했어요. 잠시 뒤 다시 해 주세요.'));return}
     if(e.target.closest('#nbs')){run(1);return}if(e.target.closest('#nbx')){closeModal();return}
     if(e.target.closest('#nbmore')){run(page+1);return}
     const p=e.target.closest('[data-pick]');if(p){const it=results[Number(p.dataset.pick)];closeModal();onPick(it)}});
   box.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='nbq')run(1);if(e.key==='Enter'&&e.target.id==='nba')$('#nbaok').click()});
   // 열자마자 위치를 자동으로 가져와 카페부터 보여줘요
   msg('내 위치를 확인하는 중…');
-  getLoc().then(()=>{if(!$('#nbm'))return;cur=0;const c0=box.querySelector('[data-c="0"]');if(c0)c0.classList.add('on');run(1)}).catch(()=>{if($('#nbm'))msg(geoFail)})}
+  getLoc().then(()=>{if(!$('#nbm'))return;cur=0;const c0=box.querySelector('[data-c="0"]');if(c0)c0.classList.add('on');run(1)}).catch(async()=>{
+    if(!$('#nbm'))return;const area=ls.get('mwo_area','');const ai=$('#nba');
+    if(area){msg('위치를 못 가져와서 지난번 동네("'+area+'")로 찾는 중…');ai.value=area;
+      try{const l=await geocode(area);if(l&&$('#nbm')){manual=l;cur=0;const c0=box.querySelector('[data-c="0"]');if(c0)c0.classList.add('on');run(1);return}}catch(e){}}
+    if($('#nbm')){msg(geoFail);ai.focus()}})}
 
 // ───────── 가게 목록 / 편집 ─────────
 async function viewShops(){
