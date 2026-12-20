@@ -66,6 +66,7 @@ label{display:block;font-size:14px;color:var(--sub);margin:10px 0 4px}
 .prow small{display:block}
 .prow label{display:flex;align-items:center;gap:4px;margin:0;font-size:13px}.prow label input{width:18px;min-height:18px;height:18px}
 .x{border:0;background:transparent;font-size:22px;color:var(--sub);cursor:pointer;min-width:30px}
+.okbar{background:#e8f6ea;color:#1f6b33;border-radius:10px;padding:8px 12px;margin-bottom:8px;font-weight:700;font-size:15px}.foot{text-align:center;margin:18px 0 6px}.foot a{color:#8a7a6a;font-size:13px}.htabs{margin-bottom:10px}.htabs button{font-size:15px}details.more{margin-top:10px}details.more summary{cursor:pointer;font-weight:700;padding:6px 0}.fpr{display:flex;gap:6px;align-items:center;margin:6px 0}.fpr span{flex:1;font-weight:700}.fpr input{width:96px}.next{background:#fff4e8;border-radius:10px;padding:8px 12px;margin:10px 0;font-size:14px}
 .stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .stat{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 12px}.stat small{display:block}.stat b{font-size:22px}
 .seg{display:flex;gap:6px}.seg button{flex:1;min-height:40px;border:1px solid var(--line);background:#fff;border-radius:10px;font:inherit;cursor:pointer}.seg button.on{background:var(--main);border-color:var(--main);color:#fff;font-weight:700}
@@ -109,6 +110,7 @@ const KAKAO_JS_KEY = "bf154cc648194131497929cccc8b2b12";
 const $=(s,r=document)=>r.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const won=n=>(Number(n)||0).toLocaleString('ko-KR')+'원';
+const ptx=n=>Number(n)>0?won(n):'가격 미정';
 const now=()=>Date.now();
 const rid=(n,al='abcdefghjkmnpqrstuvwxyz23456789')=>{const a=new Uint32Array(n);(window.crypto||{getRandomValues:x=>x.forEach((_,i)=>x[i]=Math.random()*4294967296)}).getRandomValues(a);return Array.from(a,v=>al[v%al.length]).join('')};
 const pin4=()=>rid(4,'0123456789');
@@ -250,10 +252,10 @@ function viewHome(){
   const rec=(ls.get('mwo_recent',[])||[]).filter(r=>r.expiresAt>now());
   shell('<section class="hero"><div class="ics">'+icon('coffee')+icon('rice')+'</div><h1>뭐 마실래?</h1><p class="muted">우리 학교 단체 주문 · 이름 넣고 메뉴만 고르면 끝!</p></section>'
    +'<a class="btn primary big" href="#/new">주문방 만들기</a>'
-   +'<div class="card"><h3>방에 들어가기</h3><div class="row"><input id="jc" maxlength="6" placeholder="방 코드 6자리" autocapitalize="off" autocomplete="off"><button class="btn" id="jb">입장</button></div></div>'
+   +'<div class="card"><h3>방에 들어가기</h3><div class="row"><input id="jc" maxlength="12" placeholder="방 코드" autocapitalize="off" autocomplete="off"><button class="btn" id="jb">입장</button></div></div>'
    +(rec.length?'<div class="card"><h3>최근 방</h3>'+rec.map(r=>'<a class="rrow" href="#/r/'+esc(r.code)+'"><span>'+esc(r.title)+'</span><small>'+esc(r.shopName)+' · '+(r.host?'내가 연 방':'참여한 방')+' · '+md(r.expiresAt)+'까지</small></a>').join('')+'</div>':'')
-   +'<a class="btn ghost" href="#/shops">단골 가게 관리</a><a class="btn ghost" href="#/admin">관리자 · 모든 방 관리</a>');
-  const go=()=>{const c=$('#jc').value.trim().toLowerCase();if(c.length<4){toast('방 코드를 확인해 주세요');return}location.hash='#/r/'+c};
+   +'<a class="btn ghost" href="#/shops">단골 가게 관리</a><p class="foot"><a href="#/admin">관리자</a></p>');
+  const go=()=>{const c=$('#jc').value.trim().toLowerCase().replace(/[^a-z0-9-]/g,'');if(c.length<4){toast('방 코드를 확인해 주세요');return}location.hash='#/r/'+c};
   $('#jb').onclick=go;$('#jc').onkeydown=e=>{if(e.key==='Enter')go()}}
 
 // ───────── 방 설정 수정 · 관리자 ─────────
@@ -465,13 +467,13 @@ async function viewNew(){
   const shops=(await DB.get('shops'))||{};if(t!==navTok)return;
   const arr=Object.entries(shops).map(([id,s])=>({id,...s})).sort((a,b)=>(a.name||'').localeCompare(b.name||'','ko'));
   const lastRoster=ls.get('mwo_roster','');
-  shell('<h2>주문방 만들기</h2><div class="card"><label for="sh">가게</label><select id="sh">'+arr.map(s=>'<option value="'+s.id+'">'+esc(s.name)+'</option>').join('')+'<option value="__new">+ 새 가게 등록하기</option></select><div style="margin-top:8px"><button class="btn sm" id="nbo" type="button">근처 가게 찾기</button></div>'
-   +'<div id="ns" '+(arr.length?'hidden':'')+'><label for="nn">가게 이름</label><input id="nn" maxlength="40" placeholder="예: 맛나분식"><label for="nl">배달앱 링크 (선택)</label><input id="nl" placeholder="https://..."><label for="nm2">네이버 지도 주소 (선택 · 메뉴판 화면용)</label><input id="nm2" placeholder="https://m.place.naver.com/…"></div>'
-   +'<label for="ti">방 제목</label><input id="ti" maxlength="30" value="'+md(now())+' 점심 주문">'
-   +'<label for="dl">주문 마감 시각 (선택)</label><input id="dl" type="time">'
-   +'<label for="pn">방 비밀번호 (숫자 4자리)</label><input id="pn" maxlength="4" inputmode="numeric" value="'+pin4()+'">'
-   +'<label for="ro">참여자 명단 (선택 · 쉼표나 줄바꿈으로 구분)</label><textarea id="ro" placeholder="김선생, 박선생, 이선생">'+esc(lastRoster)+'</textarea><small>명단이 있으면 이름을 눌러 고르고, "아직 안 한 사람"도 보여요.</small></div>'
-   +'<button class="btn primary big" id="mk">방 열기</button>',{back:'#/'});
+  shell('<h2>주문방 만들기</h2><div class="card"><label for="sh">어느 가게에서 시킬까요?</label><select id="sh">'+arr.map(s=>'<option value="'+s.id+'">'+esc(s.name)+'</option>').join('')+'<option value="__new">+ 새 가게 등록하기</option></select><div style="margin-top:8px"><button class="btn sm" id="nbo" type="button">📍 근처에서 가게 찾기</button></div>'
+   +'<div id="ns" '+(arr.length?'hidden':'')+'><label for="nn">가게 이름</label><input id="nn" maxlength="40" placeholder="예: 맛나분식"><label for="nl">배달앱 링크 (선택)</label><input id="nl" placeholder="https://..."></div></div>'
+   +'<button class="btn primary big" id="mk">방 열기</button>'
+   +'<details class="more"><summary>더 설정하기 (제목 · 마감 · 명단 · 비밀번호)</summary><div class="card"><label for="ti">방 제목 (비우면 날짜+가게 이름)</label><input id="ti" maxlength="30" placeholder="'+md(now())+' 가게 이름">'
+   +'<label for="dl">주문 마감 시각</label><input id="dl" type="time">'
+   +'<label for="pn">방 비밀번호 (숫자 4자리, 자동으로 정해져요)</label><input id="pn" maxlength="4" inputmode="numeric" value="'+pin4()+'">'
+   +'<label for="ro">참여자 명단 (쉼표나 줄바꿈으로 구분)</label><textarea id="ro" placeholder="김선생, 박선생, 이선생">'+esc(lastRoster)+'</textarea><small>명단이 있으면 이름을 눌러 고르고, "아직 안 한 사람"도 보여요.</small></div></details>',{back:'#/'});
   const sel=$('#sh');if(!arr.length)sel.value='__new';
   sel.onchange=()=>{$('#ns').hidden=sel.value!=='__new'};if(sel.value==='__new')$('#ns').hidden=false;
   $('#nbo').onclick=()=>openNearby(it=>{
@@ -484,13 +486,13 @@ async function viewNew(){
       if(shopLink&&!safeUrl(shopLink)){toast('링크는 https:// 로 시작해야 해요');return}}
     else{const s=shops[shopId];shopName=s.name;shopLink=s.link||''}
     const pin=$('#pn').value.trim();if(!/^\d{4}$/.test(pin)){toast('비밀번호는 숫자 4자리예요');return}
-    const title=$('#ti').value.trim()||'단체 주문';
+    const title=$('#ti').value.trim()||(md(now())+' '+shopName);
     let deadline=null;const dv=$('#dl').value;if(dv){const d=new Date();const [h,m]=dv.split(':');d.setHours(+h,+m,0,0);if(d.getTime()<now())d.setDate(d.getDate()+1);deadline=d.getTime()}
     const roster=parseRoster($('#ro').value);
     $('#mk').disabled=true;
     try{
       let have=0;
-      if(shopId==='__new'){shopId=rid(8);await DB.set('shops/'+shopId,{name:shopName,link:shopLink,nid:naverId($('#nm2').value)||null,nurl:naverShort($('#nm2').value)||null,updatedAt:now()});have=await applyPreset(shopId,shopName)}
+      if(shopId==='__new'){shopId=rid(8);await DB.set('shops/'+shopId,{name:shopName,link:shopLink,updatedAt:now()});have=await applyPreset(shopId,shopName)}
       else{have=menusOf(shops[shopId]).length;if(!have)have=await applyPreset(shopId,shopName)}
       if(!have){toast('이 가게는 메뉴가 없어요. 메뉴를 먼저 넣고 방을 열어 주세요');location.hash='#/shop/'+shopId;return}
       let code='';for(let i=0;i<6;i++){const c=rid(6);if(!(await DB.get('rooms/'+c))){code=c;break}}
@@ -503,9 +505,11 @@ async function viewNew(){
 
 // ───────── 방 입장 ─────────
 async function viewRoom(code){
-  const t=navTok;code=String(code||'').toLowerCase();shell('<p class="muted">불러오는 중…</p>',{back:'#/'});
+  const t=navTok;const parts=String(code||'').toLowerCase().split('-');code=parts[0];const linkPin=parts[1]||'';shell('<p class="muted">불러오는 중…</p>',{back:'#/'});
   const room=await DB.get('rooms/'+code);if(t!==navTok)return;
   if(!room||room.expiresAt<now()){shell('<div class="card"><h3>방을 찾을 수 없어요</h3><p class="muted">코드가 틀렸거나, 일주일이 지나 자동으로 지워졌어요.</p></div><a class="btn" href="#/">처음으로</a>',{back:'#/'});return}
+  if(linkPin&&linkPin===room.pin){ls.set('mwo_pin_'+code,room.pin);enterRoom(code,room);return}
+  if(linkPin&&linkPin===room.hostPin){ls.set('mwo_pin_'+code,room.pin);ls.set('mwo_host_'+code,true);enterRoom(code,room);return}
   if(ls.get('mwo_pin_'+code,'')===room.pin||ls.get('mwo_host_'+code,false)){enterRoom(code,room);return}
   shell('<div class="card"><h3>'+esc(room.title)+'</h3><p class="muted" style="margin:0 0 8px">'+esc(room.shopName)+'</p><label for="pi">방 비밀번호 (수합자 코드를 넣으면 수합자로 들어가요)</label><input id="pi" maxlength="4" inputmode="numeric" autocomplete="off"><div style="margin-top:12px"><button class="btn primary big" id="pg">입장</button></div></div>',{back:'#/'});
   const go=()=>{const v=$('#pi').value.trim();
@@ -528,7 +532,7 @@ function enterRoom(code,room0){
   function renderHead(){
     const link=safeUrl(room.shopLink);const closed=isClosed(room);
     $('#rh').innerHTML='<h2>'+esc(room.title)+'</h2><div class="tags"><span class="tag">📌 '+esc(room.shopName)+'</span>'+(closed?'<span class="tag warn">마감됨</span>':(leftText()?'<span class="tag">'+leftText()+'</span>':''))+'<span class="tag">'+md(room.expiresAt)+'에 자동 삭제</span></div>'
-     +(isHost()?'<div class="acts"><button class="btn" id="hsn">📍 근처에서 가게 바꾸기</button><button class="btn" id="hsl">목록·직접 추가</button></div>':'')
+     +(isHost()?'<div class="acts"><button class="btn sm" id="hsn">📍 가게 바꾸기 (근처 검색)</button><button class="btn sm" id="hsl">목록·추가</button></div>':'')
      +(link?'<a class="btn big" target="_blank" rel="noopener noreferrer" href="'+esc(link)+'">배달앱 링크 열기 ↗</a>':'');
     const a=$('#hsn'),b=$('#hsl');if(a)a.onclick=()=>nearbySwitch(code,room);if(b)b.onclick=()=>switchShopModal(code,room)}
   const tick=setInterval(()=>{if($('#rh'))renderHead();if(mySig()!==sig&&mode==='order'){sig=mySig();renderMenuSec();renderCartSec()}},30000);cleanup.push(()=>clearInterval(tick));
@@ -550,12 +554,13 @@ function enterRoom(code,room0){
     $('#cartSec').addEventListener('click',e=>{if(e.target.closest('#submit'))submitOrder();if(e.target.closest('#cancel'))cancelOrder()});
     $('#cartSec').addEventListener('input',e=>{if(e.target.id==='note')note=e.target.value});
   }
-  let navShown='',navOff=false;
+  let navShown='',navOff=window.innerWidth<860;
   function renderNav(force){const el=$('#navSec');if(!el)return;const kid=shop&&shop.kid?String(shop.kid):'';const id=shop&&shop.nid?String(shop.nid):'',sh=!id&&shop&&shop.nurl?String(shop.nurl):'';
     const key=kid?'k'+kid:(id||sh||'q');if(!force&&key===navShown)return;navShown=key;const wp=document.querySelector('.wrap');
     el.hidden=false;pane.classList.add('nv');if(wp)wp.classList.add('nv');el.classList.toggle('off',navOff);
     const src=kid?'https://place.map.kakao.com/'+encodeURIComponent(kid):id?naverMenuUrl(id):(sh||'https://pcmap.place.naver.com/place/list?query='+encodeURIComponent(room.shopName));
-    el.innerHTML='<div class="nh"><span>'+(kid?'카카오맵 가게 화면':'네이버 지도 메뉴판')+'</span><button class="btn sm" id="navt">'+(navOff?'펴기':'접기')+'</button></div>'
+    if(navOff){el.innerHTML='<div class="nh"><span>🍽 가게 메뉴판 보기</span><button class="btn sm primary" id="navt">펼치기</button></div>';$('#navt').onclick=()=>{navOff=false;renderNav(true)};return}
+    el.innerHTML='<div class="nh"><span>'+(kid?'카카오맵 가게 화면':'네이버 지도 메뉴판')+'</span><button class="btn sm" id="navt">접기</button></div>'
      +(kid?'<p class="muted" style="margin:0;padding:0 12px 8px;font-size:13px">고정된 지점이에요. 위쪽 "메뉴" 탭을 눌러 보세요.'+(isHost()?' 지점이 다르면 위의 "📍 근처에서 가게 바꾸기"로 다시 고르세요.':'')+'</p>':id?'':'<p class="muted" style="margin:0;padding:0 12px 8px;font-size:13px">'+(sh?'고정된 지점이에요. 위쪽 "메뉴" 탭을 눌러 보세요.'+(isHost()?' (메뉴 화면까지 고정하려면 아래에 긴 주소를 넣으세요)':''):'① 우리 지점을 누르고 ② 위쪽 "메뉴" 탭을 눌러 보세요.'+(isHost()?' 지점을 정했으면 아래에 주소를 넣어 모두에게 고정하세요.':''))+'</p>')
      +'<iframe title="네이버 지도 메뉴판" loading="lazy" referrerpolicy="no-referrer" src="'+esc(src)+'"></iframe>'
      +(isHost()?'<details style="padding:8px 12px"><summary style="cursor:pointer;font-weight:700">메뉴를 앱에 넣기 (수합자)</summary><p class="muted" style="margin:6px 0;font-size:13px">① 위 메뉴판의 "메뉴" 화면에서 글을 전체 선택해 복사 → 아래에 붙여넣고 "메뉴 넣기"<br>② 필요하면 가게 주소를 붙여넣어 메뉴판 고정</p><textarea id="nvtx" rows="4" placeholder="네이버 메뉴 글 붙여넣기"></textarea><div class="acts" style="margin:6px 0"><button class="btn primary" id="nvmn">메뉴 넣기</button></div>'+(id?'':'<div class="row"><input id="nvin" placeholder="'+(sh?'메뉴 화면까지 고정: 주소창의 긴 주소':'네이버 지도 주소 붙여넣기')+'"><button class="btn" id="nvok">고정</button></div><small class="muted">메뉴 화면까지 바로 고정하려면 브라우저(크롬)에서 그 지점을 열고 <b>주소창의 긴 주소</b>(숫자가 들어 있어요)를 넣으세요. 앱 공유 링크(naver.me)는 지점 첫 화면까지만 고정돼요.</small>')+'</details>':'');
@@ -582,12 +587,13 @@ function enterRoom(code,room0){
     if(!shop){el.innerHTML='<div class="card muted">메뉴를 불러오는 중…</div>';return}
     const list=menusOf(shop),closed=isClosed(room);
     el.innerHTML='<h3 class="sec">메뉴 고르기</h3>'+(list.length?'':'<div class="card muted" style="margin-bottom:8px">아직 등록된 메뉴가 없어요. 위 메뉴판 링크를 보고 "메뉴 추가하기"로 첫 메뉴를 넣어 주세요.</div>')+(list.some(m=>m.ref&&!m.dp)?'<p class="muted" style="margin:0 0 6px;font-size:13px">"참고가"는 매장·배달앱 가격과 다를 수 있어요.</p>':'')+'<div class="grid">'+list.map(m=>{const q=(cart[m.id]||{}).q||0;
-      return'<div class="mcard'+(q?' on':'')+'" data-mid="'+m.id+'" role="button" tabindex="0" aria-label="'+esc(m.name)+' '+won(eff(m))+'"><div class="ic">'+icon(kindOf(m.name))+'</div><div class="mn">'+esc(m.name)+'</div><div class="mp">'+won(eff(m))+'</div>'+(m.dp?'<div class="dpbadge">배달가</div>':(m.ref?'<div class="refbadge">참고가</div>':''))
+      return'<div class="mcard'+(q?' on':'')+'" data-mid="'+m.id+'" role="button" tabindex="0" aria-label="'+esc(m.name)+' '+ptx(eff(m))+'"><div class="ic">'+icon(kindOf(m.name))+'</div><div class="mn">'+esc(m.name)+'</div><div class="mp">'+ptx(eff(m))+'</div>'+(m.dp?'<div class="dpbadge">배달가</div>':(m.ref?'<div class="refbadge">참고가</div>':''))
        +(q?'<div class="qty"><button data-d="-1" aria-label="하나 빼기">−</button><b>'+q+'</b><button data-d="1" aria-label="하나 더">+</button></div>':'')+'</div>'}).join('')
       +(closed?'':'<button class="mcard add" data-add>＋<span>메뉴 추가하기</span></button>')+'</div>'}
   function renderCartSec(){const el=$('#cartSec');if(!el)return;const items=Object.entries(cart),closed=isClosed(room);
     const total=items.reduce((s,[,i])=>s+i.p*i.q,0);const existing=!!(room.orders&&room.orders[keyOf(me)]);
-    el.innerHTML='<h3>내 주문'+(me?' · '+esc(me):'')+'</h3>'+(items.length?'<div class="lines">'+items.map(([id,i])=>'<div class="line"><span>'+esc(i.n)+' × '+i.q+'</span><b>'+won(i.p*i.q)+'</b></div>').join('')+'</div>':'<p class="muted" style="margin:0 0 8px">메뉴 카드를 눌러 담아 보세요</p>')
+    if(!items.length&&!existing){el.innerHTML='<p class="muted" style="margin:0;text-align:center">'+(me?'👆 먹고 싶은 메뉴를 눌러 담으세요':'👆 먼저 위에서 내 이름을 고르세요')+'</p>';return}
+    el.innerHTML=(existing?'<div class="okbar">✓ 주문 완료! 바꾸려면 메뉴를 고쳐서 아래 버튼을 누르세요</div>':'')+'<h3>내 주문'+(me?' · '+esc(me):'')+'</h3>'+(items.length?'<div class="lines">'+items.map(([id,i])=>'<div class="line"><span>'+esc(i.n)+' × '+i.q+'</span><b>'+(i.p>0?won(i.p*i.q):'미정')+'</b></div>').join('')+'</div>':'<p class="muted" style="margin:0 0 8px">메뉴 카드를 눌러 담아 보세요</p>')
      +'<input id="note" maxlength="60" placeholder="요청사항 (예: 맵기 순한맛)" value="'+esc(note)+'" '+(closed?'disabled':'')+' style="margin-top:8px">'
      +'<button class="btn primary big" id="submit" style="margin-top:10px" '+(closed?'disabled':'')+'>'+(closed?'주문이 마감됐어요':(existing?'주문 수정하기':'주문하기'))+(total&&!closed?' · '+won(total):'')+'</button>'
      +(existing&&!closed?'<div style="margin-top:8px"><button class="btn ghost sm" id="cancel">내 주문 취소</button></div>':'')}
@@ -599,9 +605,10 @@ function enterRoom(code,room0){
     try{await DB.set('rooms/'+code+'/orders/'+k,{name:me,items,note:note.trim().slice(0,60),total,paid:!!(prev&&prev.paid),at:now()});toast('주문했어요!')}catch(e){toast('주문을 저장하지 못했어요')}}
   async function cancelOrder(){if(!confirm('내 주문을 취소할까요?'))return;await DB.remove('rooms/'+code+'/orders/'+keyOf(me));cart={};note='';toast('취소했어요')}
   function addMenuDialog(){
-    openModal('<h3>메뉴 추가</h3><p class="muted" style="margin:0 0 4px;font-size:14px">메뉴판에서 본 그대로 적어 주세요. 다음 사람은 눌러서 고르기만 해요.</p><label for="mnm">메뉴 이름</label><input id="mnm" maxlength="30"><label for="mpr">가격(원) · 배달앱에 보이는 가격</label><input id="mpr" type="number" inputmode="numeric"><div class="acts" style="margin-top:14px"><button class="btn" id="mc">취소</button><button class="btn primary" id="mo">추가</button></div>');
+    openModal('<h3>메뉴 추가</h3><p class="muted" style="margin:0 0 4px;font-size:14px">메뉴판에서 본 그대로 적어 주세요. 다음 사람은 눌러서 고르기만 해요.</p><label for="mnm">메뉴 이름</label><input id="mnm" maxlength="30" list="mdl" autocomplete="off"><datalist id="mdl">'+((presetFor(room.shopName)||[]).map(m=>'<option value="'+esc(m[0])+'">').join(''))+'</datalist><label for="mpr">가격(원) · 몰라도 괜찮아요</label><input id="mpr" type="number" inputmode="numeric" placeholder="비워 두면 수합자가 채워요"><div class="acts" style="margin-top:14px"><button class="btn" id="mc">취소</button><button class="btn primary" id="mo">추가</button></div>');
     $('#mc').onclick=closeModal;
-    $('#mo').onclick=async()=>{const name=$('#mnm').value.trim();const price=Number($('#mpr').value);if(!name){toast('이름을 써 주세요');return}if(!(price>=0)||$('#mpr').value===''){toast('가격을 써 주세요');return}
+    $('#mnm').addEventListener('input',()=>{const f=(presetFor(room.shopName)||[]).find(m=>m[0]===$('#mnm').value);if(f&&$('#mpr').value==='')$('#mpr').value=f[1]});
+    $('#mo').onclick=async()=>{const name=$('#mnm').value.trim();const price=$('#mpr').value===''?0:Number($('#mpr').value);if(!name){toast('이름을 써 주세요');return}if(!(price>=0)){toast('가격을 확인해 주세요');return}
       const dup=menusOf(shop).find(m=>m.name.toLowerCase()===name.toLowerCase());if(dup){closeModal();toast('이미 있는 메뉴예요');return}
       const mid=rid(6);await DB.set('shops/'+room.shopId+'/menus/'+mid,{name,price,t:now()});closeModal();
       shop=shop||{menus:{}};shop.menus=shop.menus||{};shop.menus[mid]={name,price,t:now()};
@@ -613,22 +620,42 @@ function enterRoom(code,room0){
     return{orders,tot,sum}}
   function menuText(){const{orders,tot,sum}=agg();return'[뭐 마실래?] '+room.shopName+' '+md(now())+'\n'+Object.values(tot).sort((a,b)=>a.n.localeCompare(b.n,'ko')).map(t=>'- '+t.n+' '+t.q+'개 ('+won(t.p)+')').join('\n')+'\n합계 '+won(sum)+' · '+orders.length+'명'}
   function personText(){const{orders,sum}=agg();return'[정산] '+room.title+'\n'+orders.map(o=>o.name+' '+won(o.total)+(o.paid?' ✓':'')).join('\n')+'\n합계 '+won(sum)}
-  function inviteText(){return'[뭐 마실래?] '+room.title+'\n가게: '+room.shopName+'\n'+url()+'\n방 비밀번호: '+room.pin+(room.deadline?'\n마감: '+hm(room.deadline):'')}
+  function inviteText(){return'[뭐 마실래?] '+room.title+'\n가게: '+room.shopName+'\n'+url()+'-'+room.pin+'\n(누르면 바로 들어와요 · 방 코드 '+code+' · 비밀번호 '+room.pin+')'+(room.deadline?'\n마감: '+hm(room.deadline):'')}
+  let htab='c';
   function renderHost(){
+    const ae=document.activeElement;if(ae&&ae.matches&&ae.matches('[data-fpin]'))return;
     const{orders,tot,sum}=agg();const roster=room.roster||[];const done=new Set(orders.map(o=>keyOf(o.name)));const missing=roster.filter(n=>!done.has(keyOf(n)));
     const list=Object.entries(tot).sort((a,b)=>a[1].n.localeCompare(b[1].n,'ko'));const paidN=orders.filter(o=>o.paid).length;const closed=isClosed(room);
-    pane.innerHTML='<div class="stats"><div class="stat"><small>주문 인원</small><b>'+orders.length+(roster.length?' / '+roster.length:'')+'명</b></div><div class="stat"><small>총액</small><b>'+won(sum)+'</b></div></div>'
-     +'<div class="card"><h3>메뉴별 합계 <small>(배달앱에 담으며 체크)</small></h3>'+(list.length?list.map(([key,t])=>'<label class="trow'+(room.checks&&room.checks[key]?' done':'')+'" style="margin:0;color:inherit;font-size:16px"><input type="checkbox" data-chk="'+esc(key)+'" '+(room.checks&&room.checks[key]?'checked':'')+'><span>'+esc(t.n)+' <small>'+won(t.p)+'</small></span><b>'+t.q+'개</b></label>').join(''):'<p class="muted" style="margin:0">아직 주문이 없어요</p>')+'</div>'
-     +'<div class="card"><h3>사람별 <small>(송금 확인 '+paidN+'/'+orders.length+')</small></h3>'+(orders.length?orders.map(o=>'<div class="prow"><div><b>'+esc(o.name)+'</b><small>'+Object.values(o.items||{}).map(i=>esc(i.n)+' '+i.q).join(', ')+'</small>'+(o.note?'<small>요청: '+esc(o.note)+'</small>':'')+'</div><div class="pr"><b>'+won(o.total)+'</b><label><input type="checkbox" data-paid="'+esc(o.k)+'" '+(o.paid?'checked':'')+'>송금</label><button class="x" data-delo="'+esc(o.k)+'" aria-label="'+esc(o.name)+' 주문 삭제">×</button></div></div>').join(''):'<p class="muted" style="margin:0">아직 주문이 없어요</p>')+'</div>'
-     +(roster.length?'<div class="card"><h3>아직 안 한 사람 ('+missing.length+')</h3><p style="margin:0">'+(missing.length?esc(missing.join(', ')):'모두 주문했어요 🎉')+'</p></div>':'')
-     +'<div class="acts"><button class="btn" data-act="cm">메뉴별 복사</button><button class="btn" data-act="cp">정산표 복사</button></div>'
-     +'<button class="btn primary big" data-act="close">'+(closed?'다시 열기':'주문 마감하기')+'</button>'
-     +'<div class="card"><h3>초대</h3><p class="muted" style="margin:0 0 6px;font-size:14px">방 코드 · 비밀번호 · 수합자 코드</p><div class="codebox">'+esc(code)+' · '+esc(room.pin)+' · <span style="color:var(--main-d)">'+esc(room.hostPin||'')+'</span></div><div style="margin-top:10px"><button class="btn primary" data-act="ci">초대 문구 복사</button></div><small>단톡방이나 쿨메신저에 붙여 넣으세요. 수합자 코드는 다른 기기에서 수합자로 들어올 때만 써요.</small></div>'
-     +'<div class="acts"><button class="btn" data-act="roster">명단 수정</button><button class="btn" data-act="redit">방 설정</button></div><div class="acts"><a class="btn" href="#/shop/'+esc(room.shopId)+'">이 가게 메뉴판 관리</a></div>'
-     +'<button class="btn danger" data-act="delroom">이 방 지우기</button>'}
+    const nop=list.filter(([k,t])=>!(t.p>0));const link=safeUrl(room.shopLink);
+    const tabs=[['c','① 모으기'],['o','② 주문 넣기'],['s','③ 정산']];
+    let h='<div class="seg htabs" id="htabs">'+tabs.map(t=>'<button data-ht="'+t[0]+'" class="'+(htab===t[0]?'on':'')+'">'+t[1]+(t[0]==='o'&&nop.length?' ●':'')+'</button>').join('')+'</div>';
+    if(htab==='c'){
+      h+='<div class="stats"><div class="stat"><small>주문한 사람</small><b>'+orders.length+(roster.length?' / '+roster.length:'')+'명</b></div><div class="stat"><small>총액</small><b>'+won(sum)+'</b></div></div>'
+       +'<button class="btn primary big" data-act="ci" style="margin-top:10px">📨 초대 문구 복사</button><div class="next">단톡방·쿨메신저에 붙여 넣으면 누르는 즉시 들어와요. (링크에 비밀번호가 들어 있어요)</div>'
+       +(roster.length?'<div class="card"><h3>아직 안 한 사람 ('+missing.length+')</h3><p style="margin:0">'+(missing.length?esc(missing.join(', ')):'모두 주문했어요 🎉')+'</p></div>':'')
+       +(orders.length?'<div class="card"><h3>주문한 사람</h3><p style="margin:0">'+orders.map(o=>esc(o.name)).join(', ')+'</p></div>':'')
+       +'<button class="btn big" data-act="close">'+(closed?'다시 열기 (마감 풀기)':'주문 마감하기')+'</button>'
+       +(closed?'<div class="next">마감했어요. 이제 <b>② 주문 넣기</b>로 가세요.</div>':'');
+    }else if(htab==='o'){
+      h+=(nop.length?'<div class="card" style="border-color:#e8a24f"><h3>가격 미정 메뉴 ('+nop.length+')</h3><p class="muted" style="margin:0 0 4px;font-size:14px">배달앱에 보이는 가격을 한 번만 넣으면 모든 사람 금액이 자동으로 바뀌어요.</p>'
+          +nop.map(([key,t])=>'<div class="fpr"><span>'+esc(t.n)+' <small>'+t.q+'개</small></span><input type="number" inputmode="numeric" placeholder="가격" data-fpin="'+esc(key)+'"><button class="btn sm primary" data-fixp="'+esc(key)+'">저장</button></div>').join('')+'</div>':'')
+       +'<div class="card"><h3>메뉴별 합계 <small>(배달앱에 담으며 체크)</small></h3>'+(list.length?list.map(([key,t])=>'<label class="trow'+(room.checks&&room.checks[key]?' done':'')+'" style="margin:0;color:inherit;font-size:16px"><input type="checkbox" data-chk="'+esc(key)+'" '+(room.checks&&room.checks[key]?'checked':'')+'><span>'+esc(t.n)+' <small>'+ptx(t.p)+'</small></span><b>'+t.q+'개</b></label>').join(''):'<p class="muted" style="margin:0">아직 주문이 없어요</p>')+'<div style="margin-top:8px;font-weight:800">합계 '+won(sum)+' · '+orders.length+'명</div></div>'
+       +(link?'<a class="btn primary big" target="_blank" rel="noopener noreferrer" href="'+esc(link)+'">배달앱 열기 ↗</a>':'')
+       +'<button class="btn" data-act="cm" style="margin-top:8px">메뉴별 합계 복사</button>';
+    }else{
+      h+='<div class="card"><h3>사람별 <small>(송금 확인 '+paidN+'/'+orders.length+')</small></h3>'+(orders.length?orders.map(o=>'<div class="prow"><div><b>'+esc(o.name)+'</b><small>'+Object.values(o.items||{}).map(i=>esc(i.n)+' '+i.q).join(', ')+'</small>'+(o.note?'<small>요청: '+esc(o.note)+'</small>':'')+'</div><div class="pr"><b>'+won(o.total)+'</b><label><input type="checkbox" data-paid="'+esc(o.k)+'" '+(o.paid?'checked':'')+'>송금</label><button class="x" data-delo="'+esc(o.k)+'" aria-label="'+esc(o.name)+' 주문 삭제">×</button></div></div>').join(''):'<p class="muted" style="margin:0">아직 주문이 없어요</p>')+'</div>'
+       +'<button class="btn primary big" data-act="cp">정산표 복사</button>';
+    }
+    h+='<details class="more"><summary>⚙ 방 관리 (설정 · 명단 · 가게)</summary><div class="acts"><button class="btn" data-act="redit">방 설정</button><button class="btn" data-act="roster">명단 수정</button></div><div class="acts"><a class="btn" href="#/shop/'+esc(room.shopId)+'">이 가게 메뉴판 관리</a></div><p class="muted" style="font-size:13px;margin:8px 0">방 코드 '+esc(code)+' · 비밀번호 '+esc(room.pin)+' · 수합자 코드 <b>'+esc(room.hostPin||'')+'</b> (다른 기기에서 수합자로 들어올 때만 써요)</p><button class="btn danger" data-act="delroom">이 방 지우기</button></details>';
+    pane.innerHTML=h}
   function hostEvents(){
     pane.addEventListener('click',async e=>{const b=e.target.closest('[data-act]');
       const dl=e.target.closest('[data-delo]');if(dl){if(confirm('이 주문을 지울까요?'))await DB.remove('rooms/'+code+'/orders/'+dl.dataset.delo);return}
+      const ht=e.target.closest('[data-ht]');if(ht){htab=ht.dataset.ht;renderHost();return}
+      const fx=e.target.closest('[data-fixp]');if(fx){const key=fx.dataset.fixp,mid=key.split('|')[0];const inp=pane.querySelector('[data-fpin="'+key.replace(/"/g,'')+'"]');const v=Math.round(Number(inp&&inp.value));if(!(v>0)){toast('가격을 써 주세요');return}
+        fx.disabled=true;try{if(shop&&shop.menus&&shop.menus[mid])await DB.set('shops/'+room.shopId+'/menus/'+mid+'/price',v);
+          for(const o of Object.entries(room.orders||{})){const it=(o[1].items||{})[mid];if(it&&!(it.p>0)){const t=Object.entries(o[1].items).reduce((sum,[m,x])=>sum+(m===mid?v:x.p)*x.q,0);await DB.set('rooms/'+code+'/orders/'+o[0]+'/items/'+mid+'/p',v);await DB.set('rooms/'+code+'/orders/'+o[0]+'/total',t)}}
+          toast('가격을 넣었어요')}catch(er){toast('저장하지 못했어요')}return}
       if(!b)return;const a=b.dataset.act;
       if(a==='cm')copyText(menuText());else if(a==='cp')copyText(personText());else if(a==='ci')copyText(inviteText());
       else if(a==='close'){if(isClosed(room))await DB.update('rooms/'+code,{closed:false,deadline:null});else{if(!confirm('주문을 마감할까요? 마감하면 더 못 바꿔요.'))return;await DB.update('rooms/'+code,{closed:true})}}
