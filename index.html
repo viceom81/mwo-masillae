@@ -899,6 +899,21 @@ details.acc .acc-body { padding: 0 20px 18px; border-top: 1px solid var(--line-s
   .mcard-top.nopill{display:none}
   .mcard{min-height:0}
 }
+
+/* v9: 스캔하기 쉬운 메뉴 목록 + 정돈 */
+.live-pill{display:none!important}
+input[type="search"]::-webkit-search-cancel-button{-webkit-appearance:none;display:none}
+.opt-chip.ice-on{background:var(--dark);border-color:var(--dark);color:#fff}
+.mcard-price.nop{white-space:nowrap}
+:root{--sub:#566170}
+@media (max-width:760px){
+  .menu-grid{grid-template-columns:1fr!important;gap:6px!important}
+  .mcard{flex-direction:row!important;align-items:center!important;gap:10px!important;padding:10px 12px!important;min-height:52px}
+  .mcard-top{width:auto!important}
+  .mcard-name{flex:1;min-width:0;font-size:15px;font-weight:600}
+  .mcard-foot{width:auto!important;flex:none;gap:10px;display:flex;align-items:center}
+  .mcard-price{font-weight:600;font-size:14px;white-space:nowrap}
+}
 </style>
 </head>
 <body>
@@ -3064,7 +3079,7 @@ function enterRoom(code, room0) {
   let room = room0, shop = null;
   let me = ls.get('mwo_myname', '');
   let cart = {}, note = '';
-  let typingName = false, nameFilter = '';
+  let typingName = false, nameFilter = '', nameOpen = false;
   let activeCat = '전체', menuQuery = '';
   let mobileCartOpen = false, peerOpen = false, showPin = false;
   let htab = 'c', unpaidOnly = false;
@@ -3157,13 +3172,13 @@ function enterRoom(code, room0) {
     el.innerHTML = notice +
       '<div class="room-top">' +
         '<div>' +
-          '<div class="room-shop-pill">🏪 ' + esc(room.shopName) + '</div>' +
-          '<h2 class="room-title">' + esc(room.title) + '</h2>' +
-          '<div class="tags" style="margin-top:8px">' +
+          '<h2 class="room-title" style="font-size:19px">' + esc(room.shopName) + '</h2>' +
+          '<div class="tiny" style="color:var(--sub);margin-top:2px">' + esc(room.title) + '</div>' +
+          '<div class="tags" style="margin-top:6px">' +
             '<span class="badge ' + (closed ? 'danger' : 'ok') + '">' + esc(leftText()) + '</span>' +
             (ruleTxt ? '<span class="badge warn">' + esc(ruleTxt) + '</span>' : '') +
             '<span class="badge">참여 ' + ordersCnt + '명</span>' +
-            '<span class="badge">' + md(room.expiresAt) + ' 자동 삭제</span>' +
+            (isHost() ? '<span class="badge">' + md(room.expiresAt) + ' 자동 삭제</span>' : '') +
           '</div>' +
         '</div>' +
         (link ? '<a class="btn sm tonal" target="_blank" rel="noopener noreferrer" href="' + esc(link) + '">배달앱 ↗</a>' : '') +
@@ -3207,17 +3222,13 @@ function enterRoom(code, room0) {
       '<div class="order-layout' + (mapOpen ? ' with-map' : '') + '" id="orderGrid">' +
         (mapOpen ? '<div class="order-col-map" id="mapCol"></div>' : '') +
         '<div class="order-col-main">' +
-          '<div class="row" style="gap:8px;margin-bottom:10px;flex-wrap:wrap">' +
-            (isHost() ? '<button type="button" class="btn sm primary" id="backHost">← 수합 화면</button>' : '') +
-            '<button type="button" class="btn sm tonal" id="shareLinkBtn">🔗 링크 공유</button>' +
-            '<button type="button" class="btn sm tonal" id="goMenuBtn">🍽 메뉴로 가기</button>' +
-          '</div>' +
-          '<div id="mapToggleBar" style="margin-bottom:10px"></div>' +
+          (isHost() ? '<div style="margin-bottom:8px"><button type="button" class="btn sm primary" id="backHost">← 수합 화면</button></div>' : '') +
+          '<div id="mapToggleBar" style="margin-bottom:6px"></div>' +
           '<div id="peerSec" style="margin-bottom:12px"></div>' +
           '<div class="menu-filter-sticky">' +
             '<div class="search-box">' +
               '<span class="search-ic"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></span>' +
-              '<input id="msearch" type="search" placeholder="메뉴 이름 또는 초성 검색 (예: 아메리카노, ㅇㅇ, 딸기)" value="' + esc(menuQuery) + '" autocomplete="off">' +
+              '<input id="msearch" type="search" placeholder="메뉴 검색 (초성 가능)" value="' + esc(menuQuery) + '" autocomplete="off">' +
               '<button class="search-clear" id="mclear" ' + (menuQuery ? '' : 'hidden') + ' aria-label="검색어 지우기">×</button>' +
             '</div>' +
             '<div class="cat-scroll" id="catBar"></div>' +
@@ -3230,10 +3241,6 @@ function enterRoom(code, room0) {
         '</div>' +
       '</div>';
 
-    const sl = $('#shareLinkBtn');
-    if (sl) sl.onclick = () => shareOrCopy('뭐 마실래?', inviteMessage(), baseUrl() + '-' + room.pin);
-    const gm = $('#goMenuBtn');
-    if (gm) gm.onclick = () => { const t = $('#catBar') || $('#menuBody'); if (t && t.scrollIntoView) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
     const bh = $('#backHost');
     if (bh) bh.onclick = () => setMode('host');
     renderMapSection();
@@ -3259,6 +3266,7 @@ function enterRoom(code, room0) {
     });
 
     $('#menuBody').addEventListener('click', e => {
+      if (e.target.closest('#noResClear')) { menuQuery = ''; const m1 = $('#msearch'); if (m1) m1.value = ''; renderMenuFilterAndCards(); return; }
       if (e.target.closest('[data-add]')) { addMenuDialog(); return; }
       const card = e.target.closest('[data-mid]');
       if (!card) return;
@@ -3276,14 +3284,17 @@ function enterRoom(code, room0) {
     const src = kid ? 'https://place.map.kakao.com/' + encodeURIComponent(kid) : (nid ? naverMenuUrl(nid) : (nurl || 'https://pcmap.place.naver.com/place/list?query=' + encodeURIComponent(room.shopName)));
 
     bar.innerHTML =
-      '<div class="row" style="justify-content:space-between;background:var(--surface);padding:10px 14px;border-radius:14px;border:1px solid rgba(25,31,40,.05)">' +
-        '<span style="font-size:13.5px;font-weight:600;color:var(--ink-2)">🗺 실제 가게 지도·원본 메뉴판 확인</span>' +
+      '<div class="row" style="justify-content:space-between;padding:2px 4px">' +
+        '<span style="font-size:13px;color:var(--sub)">원본 메뉴판 확인</span>' +
         '<div class="row">' +
           '<button class="btn xs tonal" id="btnToggleMap">' + (mapOpen ? '지도 접기' : '화면 안에서 열기') + '</button>' +
           '<a class="btn xs ghost" target="_blank" rel="noopener noreferrer" href="' + esc(src) + '">새 창 ↗</a>' +
+          '<button type="button" class="btn xs ghost" id="shareLinkBtn" aria-label="링크 공유">🔗 공유</button>' +
         '</div>' +
       '</div>';
     $('#btnToggleMap').onclick = () => { mapOpen = !mapOpen; buildOrderView(); };
+    const sl = $('#shareLinkBtn');
+    if (sl) sl.onclick = () => shareOrCopy('뭐 마실래?', inviteMessage(), baseUrl() + '-' + room.pin);
 
     if (mapOpen && $('#mapCol')) {
       $('#mapCol').innerHTML =
@@ -3362,6 +3373,7 @@ function enterRoom(code, room0) {
     proxied = !!(opts && opts.proxy);
     if (!proxied) ls.set('mwo_myname', me);
     typingName = false;
+    nameOpen = false;
     loadCartFromOrder(me);
     renderNameSec();
     renderMenuFilterAndCards();
@@ -3373,6 +3385,11 @@ function enterRoom(code, room0) {
     if (!el) return;
     const ae = document.activeElement;
     if (ae && (ae.id === 'nmInput' || ae.id === 'nmFilter')) return;
+    if (!nameOpen) {
+      el.innerHTML = '<div class="row" style="justify-content:space-between;padding:2px 2px"><span style="font-size:14px;color:var(--ink-2)">주문자 <b>' + (me ? esc(me) : '<span style="color:var(--warn)">이름을 골라 주세요</span>') + '</b></span><button type="button" class="btn xs tonal" id="nameOpenBtn">' + (me ? '변경' : '선택') + '</button></div>';
+      el.onclick = e => { if (e.target.closest('#nameOpenBtn')) { nameOpen = true; renderNameSec(); } };
+      return;
+    }
     const roster = room.roster || [];
     const ordered = room.orders || {};
     let h = '<div class="row" style="justify-content:space-between;margin-bottom:8px"><h3 class="card-title" style="font-size:15.5px">주문자 이름</h3>' +
@@ -3460,13 +3477,13 @@ function enterRoom(code, room0) {
     let opts = [];
     const draw = () => {
       openModal(
-        '<div class="card-hd"><div><h3 class="card-title">' + esc(m.name) + '</h3><p class="card-sub">' + ptx(price) + ' · 옵션 추가금은 수합자가 정산 때 반영해요</p></div></div>' +
+        '<div class="card-hd"><div><h3 class="card-title">' + esc(m.name) + '</h3><p class="card-sub">' + ptx(price) + ' · 옵션 추가금이 있으면 수합자가 정산 때 반영해요</p></div></div>' +
         (needTemp ? '<label class="lbl">온도</label><div class="chips"><button type="button" class="opt-chip' + (temp === 'ICE' ? ' on' : '') + '" data-ot="ICE">🧊 ICE</button><button type="button" class="opt-chip' + (temp === 'HOT' ? ' hot-on' : '') + '" data-ot="HOT">🔥 HOT</button></div>' : '') +
         '<label class="lbl">옵션 (선택)</label><div class="chips">' + QUICK_OPTS.map(op => {
           const off = (temp === 'HOT' && op === '얼음적게') || (opts.some(x => (OPT_CONFLICT[op] || []).includes(x)));
           return '<button type="button" class="opt-chip' + (opts.includes(op) ? ' on' : '') + '" data-oo="' + esc(op) + '"' + (off ? ' disabled style="opacity:.35"' : '') + '>' + esc(op) + '</button>';
         }).join('') + '</div>' +
-        '<div class="grid2" style="margin-top:16px"><button class="btn" id="opX" type="button">취소</button><button class="btn primary" id="opOk" type="button">담기</button></div>'
+        '<div class="grid2" style="margin-top:16px"><button class="btn" id="opX" type="button">취소</button><button class="btn primary" id="opOk" type="button">1개 담기' + (price > 0 ? ' · ' + won(price) : '') + '</button></div>'
       );
       $$('[data-ot]').forEach(b => b.onclick = () => { temp = b.dataset.ot; opts = fixConflicts(temp, opts, null); draw(); });
       $$('[data-oo]').forEach(b => b.onclick = () => { const op = b.dataset.oo; opts = opts.includes(op) ? opts.filter(x => x !== op) : fixConflicts(temp, [...opts, op], op); draw(); });
@@ -3603,7 +3620,7 @@ function enterRoom(code, room0) {
         '</section>'
       ).join('');
     } else if (list.length) {
-      h += '<div class="card" style="text-align:center;padding:30px 16px"><p style="font-weight:700">"' + esc(menuQuery) + '" 검색 결과가 없어요</p><p class="muted" style="font-size:13.5px;margin-top:4px">다른 검색어로 찾아보세요.</p></div>';
+      h += '<div class="card" style="text-align:center;padding:30px 16px"><p style="font-weight:700">"' + esc(menuQuery) + '" 검색 결과가 없어요</p><p class="muted" style="font-size:13.5px;margin-top:4px">다른 검색어로 찾아보세요.</p><div class="row" style="justify-content:center;gap:8px;margin-top:12px"><button type="button" class="btn sm tonal" id="noResClear">검색어 지우기</button><button type="button" class="btn sm soft" data-add="1">＋ 메뉴 직접 추가</button></div></div>';
     } else if (rule && allShopMenus.length) {
       h += '<div class="card" style="text-align:center;padding:30px 16px"><p style="font-weight:700">설정한 조건에 맞는 메뉴가 없어요</p><p class="muted" style="font-size:13.5px;margin-top:4px">' + (isHost() ? '상단의 메뉴·가격 제한 버튼에서 조건을 넓혀 보세요.' : '수합자에게 메뉴 조건을 확인해 주세요.') + '</p></div>';
     } else {
@@ -3646,9 +3663,9 @@ function enterRoom(code, room0) {
       const preview = entries.map(([, i]) => formatItemLabel(i) + (i.q > 1 ? '×' + i.q : '')).join(', ');
       el.innerHTML =
         '<div class="cart-collapsed-bar" id="expandCart">' +
-          '<div style="min-width:0;flex:1"><div style="font-weight:800;font-size:15px">' + (existing ? '✓ ' : '') + totalQty + '개 담김 · ' + (totalWon > 0 ? won(totalWon) + (hasUnknown ? '+' : '') : '가격 정보 없음') + '</div>' +
+          '<div style="min-width:0;flex:1"><div style="font-weight:800;font-size:15px">' + (existing ? '✓ ' : '') + totalQty + '개 · ' + (totalWon > 0 ? won(totalWon) + (hasUnknown ? '+' : '') : '가격 미정') + '</div>' +
           '<div style="font-size:12px;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(preview) + '</div></div>' +
-          '<button type="button" class="btn sm primary" id="openCartSheetBtn">옵션 · 주문하기 ▴</button>' +
+          '<button type="button" class="btn sm primary" id="openCartSheetBtn">주문서 보기 ▴</button>' +
         '</div>';
       $('#expandCart').onclick = () => {
         mobileCartOpen = true;
