@@ -3623,9 +3623,20 @@ function enterRoom(code, room0) {
       if (matchingKeys.length) {
         const lastKey = matchingKeys[matchingKeys.length - 1];
         cart[lastKey].q = clamp(cart[lastKey].q + delta, 1, 30);
-      } else if ((m.cat || catOf(m.name)) !== '디저트·베이커리' && (m.cat || catOf(m.name)) !== '식사·기타') {
+      } else if ((m.cat || catOf(m.name)) !== '디저트·베이커리' && (m.cat || catOf(m.name)) !== '식사·기타' && !localStorage.getItem('mwo_lastopt')) {
         openOptionPicker(mid);
         return;
+      } else if ((m.cat || catOf(m.name)) !== '디저트·베이커리' && (m.cat || catOf(m.name)) !== '식사·기타') {
+        // 지난번에 고른 온도·옵션으로 바로 담는다 (바꾸려면 주문서에서 칩을 누르면 돼요)
+        let last = {};
+        try { last = JSON.parse(localStorage.getItem('mwo_lastopt') || '{}') || {}; } catch (e) {}
+        const needT = needsTempChoice(m.name, m.cat);
+        const tp = needT ? ((last.temp === 'HOT' || last.temp === 'ICE') ? last.temp : 'ICE') : '';
+        const ops = fixConflicts(tp, (last.opts || []).filter(o => QUICK_OPTS.includes(o)), null);
+        const base = (Number(m.dp) > 0 ? Number(m.dp) : Number(m.price)) || 0;
+        const lk = makeLineKey(mid, tp, ops);
+        cart[lk] = { mid, n: m.name, p: base > 0 ? base + optExtra(ops) : 0, q: 1, temp: tp, opts: ops, opt: [tp, ...ops].filter(Boolean).join(' · ') };
+        toast('담았어요 · ' + ([tp, ...ops].filter(Boolean).join(' · ') || '기본') + ' (바꾸려면 하단 주문서)');
       } else {
         const defaultTemp = needsTempChoice(m.name, m.cat) ? 'ICE' : '';
         const lk = makeLineKey(mid, defaultTemp, []);
@@ -3786,12 +3797,17 @@ function enterRoom(code, room0) {
         '<div class="cart-collapsed-bar" id="expandCart">' +
           '<div style="min-width:0;flex:1"><div style="font-weight:800;font-size:15px">' + (existing ? '✓ ' : '') + totalQty + '개 · ' + (totalWon > 0 ? won(totalWon) + unkTxt : '가격 미정') + '</div>' +
           '<div style="font-size:12px;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(preview) + '</div></div>' +
-          '<button type="button" class="btn sm primary" id="openCartSheetBtn">주문서 보기 ▴</button>' +
+          (existing || closed
+            ? '<button type="button" class="btn sm primary" id="openCartSheetBtn">주문서 보기 ▴</button>'
+            : '<button type="button" class="btn sm primary" id="quickOrderBtn">주문하기 ✓</button>') +
         '</div>';
-      $('#expandCart').onclick = () => {
+      $('#expandCart').onclick = e => {
+        if (e.target.closest('#quickOrderBtn')) return;
         mobileCartOpen = true;
         renderCartSec();
       };
+      const qb = $('#quickOrderBtn');
+      if (qb) qb.onclick = e => { e.stopPropagation(); withBusy(qb, () => submitOrder()); };
       return;
     }
 
