@@ -1697,6 +1697,248 @@ function promptIndieCafeSetup(shopId, shopName, onDone) {
   $('#ic_skip').onclick = () => { closeModal(); if (onDone) onDone(0); };
 }
 
+// ── 방별 메뉴 · 가격 제한 엔진 (수합 전 · 수합 중 · 수합 후 공통) ──
+function normalizeMenuRule(rule) {
+  if (!rule || typeof rule !== 'object') return null;
+  const maxPrice = Math.max(0, Math.round(Number(rule.maxPrice) || 0));
+  const pickedIds = Array.isArray(rule.pickedIds) ? [...new Set(rule.pickedIds.map(String).filter(Boolean))] : [];
+  const pickedNames = Array.isArray(rule.pickedNames) ? [...new Set(rule.pickedNames.map(s => String(s || '').trim()).filter(Boolean))] : [];
+  const mode = rule.mode === 'pick' ? 'pick' : (rule.mode === 'price' ? 'price' : (pickedIds.length || pickedNames.length ? 'pick' : (maxPrice > 0 ? 'price' : 'all')));
+  if (mode === 'all') return null;
+  if (mode === 'price' && !(maxPrice > 0)) return null;
+  if (mode === 'pick' && !pickedIds.length && !pickedNames.length) return null;
+  return {
+    mode,
+    maxPrice: mode === 'price' ? maxPrice : 0,
+    includeNoPrice: !!rule.includeNoPrice,
+    pickedIds: mode === 'pick' ? pickedIds : [],
+    pickedNames: mode === 'pick' ? pickedNames : [],
+    allowAddMenu: !!rule.allowAddMenu
+  };
+}
+
+function isMenuAllowed(m, rule) {
+  const r = normalizeMenuRule(rule);
+  if (!r) return true;
+  if (r.mode === 'price') {
+    const p = eff(m);
+    if (!(p > 0)) return r.includeNoPrice;
+    return p <= r.maxPrice;
+  }
+  if (r.mode === 'pick') {
+    if (r.pickedIds.length && r.pickedIds.includes(m.id)) return true;
+    if (r.pickedNames.length && r.pickedNames.some(nm => nm.toLowerCase() === String(m.name || '').trim().toLowerCase())) return true;
+    return false;
+  }
+  return true;
+}
+
+function allowedMenusOf(shop, rule) {
+  const all = menusOf(shop);
+  const r = normalizeMenuRule(rule);
+  return r ? all.filter(m => isMenuAllowed(m, r)) : all;
+}
+
+function menuRuleSummary(rule, shop) {
+  const r = normalizeMenuRule(rule);
+  if (!r) return '';
+  const cnt = shop ? allowedMenusOf(shop, r).length : null;
+  if (r.mode === 'price') {
+    return '💰 ' + won(r.maxPrice) + ' 이하' + (r.includeNoPrice ? ' (+정보없음)' : '') + (cnt != null ? ' · ' + cnt + '개' : '');
+  }
+  const n = cnt != null ? cnt : (r.pickedIds.length || r.pickedNames.length);
+  return '🎯 지정 메뉴 ' + n + '개만';
+}
+
+function findOutOfRuleOrders(room, shop, rule) {
+  const r = normalizeMenuRule(rule);
+  if (!r || !room || !room.orders || !shop) return [];
+  const allowedSet = new Set(allowedMenusOf(shop, r).map(m => m.id));
+  const conflicts = [];
+  Object.entries(room.orders).forEach(([uk, ord]) => {
+    const badItems = [];
+    Object.entries(ord.items || {}).forEach(([lk, it]) => {
+      const mid = it.mid || lk.split('__')[0];
+      if (!allowedSet.has(mid)) badItems.push(it.n);
+    });
+    if (badItems.length) conflicts.push({ uk, name: ord.name, badItems: [...new Set(badItems)] });
+  });
+  return conflicts;
+}
+
+// 방 메뉴·가격 제한 설정 모달 (방 생성 전 / 수합 중 / 마감 후 재조정 모두 공용)
+function openMenuRuleModal({ menus, currentRule, room, shop, isClosedRoom, onSave }) {
+  const list = Array.isArray(menus) ? menus : menusOf(shop);
+  const cur = normalizeMenuRule(currentRule);
+  let tab = cur ? cur.mode : 'all';
+  let maxPrice = (cur && cur.maxPrice) || 4000;
+  let includeNoPrice = !!(cur && cur.includeNoPrice);
+  let allowAddMenu = !!(cur && cur.allowAddMenu);
+  const pickedSet = new Set();
+  if (cur && cur.mode === 'pick') {
+    list.forEach(m => {
+      if (cur.pickedIds.includes(m.id) || cur.pickedNames.some(nm => nm.toLowerCase() === m.name.toLowerCase())) {
+        pickedSet.add(m.id || m.name);
+      }
+    });
+  }
+  let pickQuery = '';
+
+  openModal(
+    '<div class="card-hd"><div><span class="badge brand">수합자 메뉴 제어</span><h3 class="card-title" style="margin-top:4px">주문 가능 메뉴 · 가격 제한</h3>' +
+    '<p class="card-sub">가게 원본 메뉴판은 그대로 유지되며, 이 방에 보이는 메뉴만 조정됩니다.</p></div></div>' +
+    '<div class="seg" id="mrSeg" style="margin-bottom:12px">' +
+      '<button type="button" data-mrt="all" class="' + (tab === 'all' ? 'on' : '') + '">전체 메뉴</button>' +
+      '<button type="button" data-mrt="price" class="' + (tab === 'price' ? 'on' : '') + '">💰 가격 이하</button>' +
+      '<button type="button" data-mrt="pick" class="' + (tab === 'pick' ? 'on' : '') + '">🎯 특정 메뉴</button>' +
+    '</div>' +
+    '<div id="mrBody"></div>' +
+    '<div id="mrCommon" style="margin-top:10px"></div>' +
+    '<div id="mrPreview" class="card soft" style="margin-top:10px;padding:10px 14px;font-size:13.5px"></div>' +
+    (isClosedRoom ? '<label class="pk-item" style="margin-top:8px;border:0;padding:6px 2px"><input type="checkbox" id="mrReopen" checked><span>저장하면서 주문 마감도 함께 풀기 (다시 주문 받기)</span></label>' : '') +
+    '<div class="grid2" style="margin-top:14px"><button class="btn" id="mrCancel">취소</button><button class="btn primary" id="mrSave">이 조건으로 적용</button></div>'
+  );
+
+  const buildRuleFromState = () => {
+    if (tab === 'all') return null;
+    if (tab === 'price') {
+      return normalizeMenuRule({ mode: 'price', maxPrice, includeNoPrice, allowAddMenu });
+    }
+    const ids = [], names = [];
+    list.forEach(m => {
+      const k = m.id || m.name;
+      if (pickedSet.has(k)) {
+        if (m.id) ids.push(m.id);
+        names.push(m.name);
+      }
+    });
+    return normalizeMenuRule({ mode: 'pick', pickedIds: ids, pickedNames: names, allowAddMenu });
+  };
+
+  const renderPreview = () => {
+    const r = buildRuleFromState();
+    const matched = r ? list.filter(m => isMenuAllowed(m, r)) : list;
+    let warnHtml = '';
+    if (room && shop && r) {
+      const conf = findOutOfRuleOrders(room, shop, r);
+      if (conf.length) {
+        warnHtml = '<div style="margin-top:6px;color:var(--warn);font-weight:700">⚠ 이미 주문한 분 중 ' + conf.length + '명(' + esc(conf.map(c => c.name).join(', ')) + ')의 메뉴가 새 조건에서 제외됩니다. (수합 화면에서 재선택 안내 가능)</div>';
+      }
+    }
+    const prevEl = $('#mrPreview');
+    if (prevEl) {
+      prevEl.innerHTML =
+        '<div>적용 결과: 전체 <b>' + list.length + '개</b> 중 <b style="color:var(--brand-d)">' + matched.length + '개 메뉴</b>가 주문자에게 보입니다.</div>' + warnHtml;
+    }
+    const comEl = $('#mrCommon');
+    if (comEl) {
+      comEl.innerHTML = tab === 'all' ? '' :
+        '<label class="pk-item" style="border:0;padding:4px 2px"><input type="checkbox" id="mrAllowAdd" ' + (allowAddMenu ? 'checked' : '') + '><span style="font-size:13.5px">주문자도 "+ 빠진 메뉴 추가" 허용 (끄면 수합자만 추가 가능)</span></label>';
+      const aa = $('#mrAllowAdd');
+      if (aa) aa.onchange = () => { allowAddMenu = aa.checked; };
+    }
+  };
+
+  const renderBody = () => {
+    const body = $('#mrBody');
+    if (!body) return;
+    if (tab === 'all') {
+      body.innerHTML = '<div class="card soft" style="padding:14px;text-align:center"><b style="font-size:14.5px">제한 없이 모든 메뉴를 보여줍니다</b><p class="tiny" style="margin-top:4px">가게에 등록된 전체 ' + list.length + '개 메뉴를 주문자가 자유롭게 고를 수 있어요.</p></div>';
+      renderPreview();
+      return;
+    }
+    if (tab === 'price') {
+      const presets = [2500, 3000, 3500, 4000, 4500, 5000, 6000];
+      body.innerHTML =
+        '<label class="lbl" style="margin-top:0">상한 금액 빠른 선택 (이하 메뉴만 표시)</label>' +
+        '<div class="chips" id="mrPriceChips">' + presets.map(p => '<button type="button" class="chip' + (maxPrice === p ? ' on' : '') + '" data-mp="' + p + '">' + (p / 1000) + '천원 이하</button>').join('') + '</div>' +
+        '<label class="lbl" for="mrPriceInp">직접 금액 입력 (원)</label>' +
+        '<input id="mrPriceInp" type="number" inputmode="numeric" step="100" value="' + (maxPrice || '') + '" placeholder="예: 4000">' +
+        '<label class="pk-item" style="margin-top:8px;border:0;padding:6px 2px"><input type="checkbox" id="mrIncNoP" ' + (includeNoPrice ? 'checked' : '') + '><span style="font-size:13.5px">가격이 "정보 없음"인 메뉴도 함께 포함하기</span></label>';
+      $('#mrPriceChips').onclick = e => {
+        const b = e.target.closest('[data-mp]');
+        if (!b) return;
+        maxPrice = Number(b.dataset.mp);
+        $('#mrPriceInp').value = maxPrice;
+        $$('[data-mp]', $('#mrPriceChips')).forEach(x => x.classList.toggle('on', x === b));
+        renderPreview();
+      };
+      $('#mrPriceInp').oninput = () => {
+        maxPrice = Math.max(0, Math.round(Number($('#mrPriceInp').value) || 0));
+        $$('[data-mp]', $('#mrPriceChips')).forEach(x => x.classList.toggle('on', Number(x.dataset.mp) === maxPrice));
+        renderPreview();
+      };
+      $('#mrIncNoP').onchange = () => { includeNoPrice = $('#mrIncNoP').checked; renderPreview(); };
+      renderPreview();
+      return;
+    }
+
+    // tab === 'pick'
+    body.innerHTML =
+      '<input id="mrPickQ" placeholder="메뉴 이름·초성 검색 (예: 아메리카노, ㄹㄸ)" value="' + esc(pickQuery) + '" autocomplete="off" style="min-height:40px;font-size:14px">' +
+      '<div class="chips" style="margin:8px 0">' +
+        '<button type="button" class="chip" id="mrPick3k">3천원 이하만 체크</button>' +
+        '<button type="button" class="chip" id="mrPick4k">4천원 이하만 체크</button>' +
+        '<button type="button" class="chip" id="mrPick5k">5천원 이하만 체크</button>' +
+        '<button type="button" class="chip" id="mrPickAll">전체</button>' +
+        '<button type="button" class="chip" id="mrPickNone">해제</button>' +
+      '</div>' +
+      '<div class="pick-list" id="mrPickList" style="max-height:36vh"></div>';
+
+    const drawPickList = () => {
+      const shown = list.filter(m => !pickQuery || matchKo(m.name, pickQuery) || matchKo(m.cat, pickQuery));
+      const groups = groupMenusByCat(shown);
+      $('#mrPickList').innerHTML = groups.length ? groups.map(g =>
+        '<div style="padding:8px 0 4px;font-size:12.5px;font-weight:800;color:var(--sub)">' + (CAT_ICON[g.cat] || '🍽') + ' ' + esc(g.cat) + '</div>' +
+        g.items.map(m => {
+          const k = m.id || m.name;
+          return '<label class="pk-item" style="padding:8px 0"><input type="checkbox" data-pk="' + esc(k) + '" ' + (pickedSet.has(k) ? 'checked' : '') + '>' +
+            '<span style="flex:1;font-size:14px;font-weight:600">' + esc(m.name) + '</span><b style="font-size:13.5px">' + ptx(eff(m)) + '</b></label>';
+        }).join('')
+      ).join('') : '<p class="muted" style="padding:16px 0;text-align:center">검색된 메뉴가 없습니다.</p>';
+      renderPreview();
+    };
+    drawPickList();
+
+    $('#mrPickQ').oninput = () => { pickQuery = $('#mrPickQ').value; drawPickList(); };
+    $('#mrPickList').onchange = e => {
+      const c = e.target.closest('[data-pk]');
+      if (!c) return;
+      c.checked ? pickedSet.add(c.dataset.pk) : pickedSet.delete(c.dataset.pk);
+      renderPreview();
+    };
+    const checkUnder = lim => {
+      pickedSet.clear();
+      list.forEach(m => { const p = eff(m); if (p > 0 && p <= lim) pickedSet.add(m.id || m.name); });
+      drawPickList();
+    };
+    $('#mrPick3k').onclick = () => checkUnder(3000);
+    $('#mrPick4k').onclick = () => checkUnder(4000);
+    $('#mrPick5k').onclick = () => checkUnder(5000);
+    $('#mrPickAll').onclick = () => { list.forEach(m => pickedSet.add(m.id || m.name)); drawPickList(); };
+    $('#mrPickNone').onclick = () => { pickedSet.clear(); drawPickList(); };
+  };
+
+  $('#mrSeg').onclick = e => {
+    const b = e.target.closest('[data-mrt]');
+    if (!b) return;
+    tab = b.dataset.mrt;
+    $$('[data-mrt]', $('#mrSeg')).forEach(x => x.classList.toggle('on', x === b));
+    renderBody();
+  };
+  $('#mrCancel').onclick = closeModal;
+  $('#mrSave').onclick = () => withBusy($('#mrSave'), async () => {
+    if (tab === 'price' && !(maxPrice > 0)) { toast('상한 가격을 0원보다 크게 입력해 주세요'); return; }
+    if (tab === 'pick' && !pickedSet.size) { toast('주문 가능하게 할 메뉴를 1개 이상 체크해 주세요'); return; }
+    const newRule = buildRuleFromState();
+    const reopen = !!($('#mrReopen') && $('#mrReopen').checked);
+    await onSave(newRule, reopen);
+    closeModal();
+  });
+
+  renderBody();
+}
+
 // ═══════════════════════════════════════════════════════════════
 // 7. 앱 셸(App Shell) & 라우터
 // ═══════════════════════════════════════════════════════════════
@@ -2040,6 +2282,13 @@ async function viewNew() {
         '<p class="tiny" id="brandHint" style="margin-top:6px"></p>' +
         '<label class="lbl" for="nl">배달앱·참고 링크 (선택)</label><input id="nl" placeholder="https://...">' +
       '</div>' +
+      '<div class="card soft" style="margin-top:14px;padding:12px 14px">' +
+        '<div class="row" style="justify-content:space-between;flex-wrap:wrap">' +
+          '<div><div style="font-size:13.5px;font-weight:700">🎯 주문 가능 메뉴 · 가격 제한 (선택)</div>' +
+          '<div class="tiny" id="newRuleSummary">현재: 전체 메뉴 허용 (특정 가격 이하 또는 몇 개 메뉴만 지정 가능)</div></div>' +
+          '<button class="btn xs tonal" id="btnNewRule" type="button">제한 설정</button>' +
+        '</div>' +
+      '</div>' +
     '</div>' +
     '<div class="card">' +
       '<div class="card-hd"><div><span class="badge brand">STEP 2</span><h3 class="card-title" style="margin-top:4px">참여자 명단 (선택)</h3><p class="card-sub">명단을 넣으면 이름을 터치해 고르고 미주문 인원을 자동 체크해요</p></div></div>' +
@@ -2066,6 +2315,49 @@ async function viewNew() {
 
   const sel = $('#sh');
   if (!arr.length) { sel.value = '__new'; $('#ns').hidden = false; }
+  let pendingMenuRule = null;
+
+  const getPreviewMenusForNew = () => {
+    if (sel.value !== '__new') {
+      const s = shops[sel.value];
+      const existing = menusOf(s);
+      if (existing.length) return existing;
+      const p = presetFor(s && s.name);
+      return p ? p.map(m => ({ id: '', name: m.name, price: m.price, cat: m.cat, dp: 0 })) : [];
+    }
+    const nm = ($('#nn').value || '').trim();
+    const p = presetFor(nm);
+    return p ? p.map(m => ({ id: '', name: m.name, price: m.price, cat: m.cat, dp: 0 })) : [];
+  };
+
+  const renderNewRuleSummary = () => {
+    const el = $('#newRuleSummary');
+    if (!el) return;
+    const r = normalizeMenuRule(pendingMenuRule);
+    if (!r) {
+      el.innerHTML = '현재: <b>전체 메뉴 허용</b> (특정 가격 이하 또는 몇 개 메뉴만 지정 가능)';
+    } else {
+      const previewList = getPreviewMenusForNew();
+      const cnt = previewList.length ? previewList.filter(m => isMenuAllowed(m, r)).length : null;
+      const label = r.mode === 'price'
+        ? ('💰 ' + won(r.maxPrice) + ' 이하' + (r.includeNoPrice ? ' (+정보없음)' : '') + (cnt != null ? ' · ' + cnt + '개' : ''))
+        : ('🎯 지정 메뉴 ' + (r.pickedIds.length || r.pickedNames.length) + '개만');
+      el.innerHTML = '<span style="color:var(--brand-d);font-weight:700">' + esc(label) + '</span>';
+    }
+  };
+
+  $('#btnNewRule').onclick = () => {
+    const menus = getPreviewMenusForNew();
+    openMenuRuleModal({
+      menus,
+      currentRule: pendingMenuRule,
+      onSave: async newRule => {
+        pendingMenuRule = newRule;
+        renderNewRuleSummary();
+        toast(newRule ? '메뉴·가격 제한을 예약했어요' : '전체 메뉴 허용으로 변경했어요');
+      }
+    });
+  };
 
   const updateHint = () => {
     const nm = ($('#nn').value || '').trim();
@@ -2077,8 +2369,8 @@ async function viewNew() {
       : (nm ? '프랜차이즈 외 개인 카페는 다음 단계에서 기본 카페 메뉴 채우기 또는 메뉴판 붙여넣기를 선택할 수 있어요.' : '');
   };
 
-  sel.onchange = () => { $('#ns').hidden = sel.value !== '__new'; if (sel.value !== '__new') picked = null; };
-  $('#nn').oninput = updateHint;
+  sel.onchange = () => { $('#ns').hidden = sel.value !== '__new'; if (sel.value !== '__new') picked = null; pendingMenuRule = null; renderNewRuleSummary(); };
+  $('#nn').oninput = () => { updateHint(); if (pendingMenuRule && pendingMenuRule.mode === 'pick') { pendingMenuRule = null; renderNewRuleSummary(); } };
 
   $$('[data-sr]').forEach(btn => btn.onclick = () => {
     const r = sharedRosters[Number(btn.dataset.sr)];
@@ -2168,6 +2460,16 @@ async function viewNew() {
     }
     if (!code) { toast('방 코드 생성에 실패했어요. 다시 눌러 주세요.'); return; }
 
+    let finalRule = normalizeMenuRule(pendingMenuRule);
+    if (finalRule && finalRule.mode === 'pick' && finalRule.pickedNames.length) {
+      const freshShop = (await DB.get('shops/' + shopId)) || {};
+      const freshMenus = menusOf(freshShop);
+      const mappedIds = freshMenus
+        .filter(m => finalRule.pickedIds.includes(m.id) || finalRule.pickedNames.some(nm => nm.toLowerCase() === m.name.toLowerCase()))
+        .map(m => m.id);
+      if (mappedIds.length) finalRule.pickedIds = mappedIds;
+    }
+
     const room = {
       title: title.slice(0, 30),
       shopId,
@@ -2179,7 +2481,8 @@ async function viewNew() {
       pin,
       hostPin: pin4(),
       closed: false,
-      roster
+      roster,
+      menuRule: finalRule || null
     };
     await DB.set('rooms/' + code, room);
     await DB.set('roomIndex/' + code, room.expiresAt);
@@ -2457,7 +2760,7 @@ function editRoomModal(code, room, done) {
 }
 
 async function applyShopSwitch(code, room, targetShopId, targetName, targetLink, targetCat, clearExistingOrders) {
-  const up = { shopId: targetShopId, shopName: targetName, shopLink: targetLink || '' };
+  const up = { shopId: targetShopId, shopName: targetName, shopLink: targetLink || '', menuRule: null };
   if (clearExistingOrders) { up.orders = null; up.checks = null; }
   await DB.update('rooms/' + code, up);
   const s = (await DB.get('shops/' + targetShopId)) || {};
@@ -2665,12 +2968,30 @@ function enterRoom(code, room0) {
   }
   if (me) loadCartFromOrder(me);
 
+  function openRoomMenuRule() {
+    if (!shop) { toast('메뉴판을 불러오는 중입니다. 잠시 후 다시 눌러 주세요.'); return; }
+    openMenuRuleModal({
+      menus: menusOf(shop),
+      currentRule: room.menuRule,
+      room,
+      shop,
+      isClosedRoom: isClosed(room),
+      onSave: async (newRule, reopen) => {
+        const up = { menuRule: newRule || null };
+        if (reopen) { up.closed = false; up.deadline = null; }
+        await DB.update('rooms/' + code, up);
+        toast(reopen ? '메뉴 조건을 변경하고 주문을 다시 열었어요' : (newRule ? '주문 가능 메뉴 조건을 적용했어요' : '메뉴 제한을 해제해 전체 메뉴를 공개했어요'));
+      }
+    });
+  }
+
   function renderHead() {
     const el = $('#rh');
     if (!el) return;
     const closed = isClosed(room);
     const link = safeUrl(room.shopLink);
     const ordersCnt = Object.keys(room.orders || {}).length;
+    const ruleTxt = menuRuleSummary(room.menuRule, shop);
     el.innerHTML =
       '<div class="room-top">' +
         '<div>' +
@@ -2678,6 +2999,7 @@ function enterRoom(code, room0) {
           '<h2 class="room-title">' + esc(room.title) + '</h2>' +
           '<div class="tags" style="margin-top:8px">' +
             '<span class="badge ' + (closed ? 'danger' : 'ok') + '">' + esc(leftText()) + '</span>' +
+            (ruleTxt ? '<span class="badge warn">' + esc(ruleTxt) + '</span>' : '') +
             '<span class="badge">참여 ' + ordersCnt + '명</span>' +
             '<span class="badge">' + md(room.expiresAt) + ' 자동 삭제</span>' +
           '</div>' +
@@ -2686,15 +3008,17 @@ function enterRoom(code, room0) {
       '</div>' +
       (isHost() ?
         '<div class="host-toolbar">' +
-          '<button class="btn sm soft" id="hsn" type="button">📍 근처 카페로 가게 변경</button>' +
-          '<button class="btn sm tonal" id="hsl" type="button">단골 목록·변경</button>' +
-          '<button class="btn sm tonal" id="hadd" type="button">＋ 빠진 메뉴 추가</button>' +
+          '<button class="btn sm ' + (ruleTxt ? 'primary' : 'soft') + '" id="hrule" type="button">' + (ruleTxt ? esc(ruleTxt) + ' 변경' : '🎯 메뉴·가격 제한') + '</button>' +
+          '<button class="btn sm tonal" id="hsn" type="button">📍 근처 카페 변경</button>' +
+          '<button class="btn sm tonal" id="hsl" type="button">단골 목록</button>' +
+          '<button class="btn sm tonal" id="hadd" type="button">＋ 빠진 메뉴</button>' +
           '<a class="btn sm ghost" href="#/shop/' + esc(room.shopId) + '">메뉴판 편집</a>' +
         '</div>' : '');
-    const a = $('#hsn'), b = $('#hsl'), ha = $('#hadd');
+    const a = $('#hsn'), b = $('#hsl'), ha = $('#hadd'), hr = $('#hrule');
     if (a) a.onclick = () => nearbySwitch(code, room);
     if (b) b.onclick = () => switchShopModal(code, room);
     if (ha) ha.onclick = () => addMenuDialog();
+    if (hr) hr.onclick = () => openRoomMenuRule();
   }
 
   // 메뉴별 현재 선택 인원수 집계
@@ -2976,7 +3300,9 @@ function enterRoom(code, room0) {
       body.innerHTML = '<div class="skel-card"><div class="skel-line" style="width:40%"></div><div class="skel-line"></div></div>';
       return;
     }
-    const list = menusOf(shop), closed = isClosed(room);
+    const rule = normalizeMenuRule(room.menuRule);
+    const allShopMenus = menusOf(shop);
+    const list = allowedMenusOf(shop, rule), closed = isClosed(room);
     const allGroups = groupMenusByCat(list);
     if (activeCat !== '전체' && !allGroups.some(g => g.cat === activeCat)) activeCat = '전체';
 
@@ -3010,6 +3336,12 @@ function enterRoom(code, room0) {
     };
 
     let h = '';
+    if (rule) {
+      h += '<div class="card compact" style="background:#FFFBEB;border-color:#FDE68A;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;gap:8px">' +
+        '<div style="font-size:13.5px;font-weight:700;color:#92400E">' + esc(menuRuleSummary(rule, shop)) + ' <span style="font-weight:500">(수합자가 지정한 주문 가능 메뉴)</span></div>' +
+        (isHost() ? '<button type="button" class="btn xs tonal" id="ordEditRule">변경</button>' : '') +
+      '</div>';
+    }
     if (shownGroups.length) {
       h += shownGroups.map(g =>
         '<section class="cat-sec">' +
@@ -3018,16 +3350,21 @@ function enterRoom(code, room0) {
         '</section>'
       ).join('');
     } else if (list.length) {
-      h += '<div class="card" style="text-align:center;padding:30px 16px"><p style="font-weight:700">"' + esc(menuQuery) + '" 검색 결과가 없어요</p><p class="muted" style="font-size:13.5px;margin-top:4px">아래 버튼으로 없는 메뉴를 바로 추가할 수 있어요.</p></div>';
+      h += '<div class="card" style="text-align:center;padding:30px 16px"><p style="font-weight:700">"' + esc(menuQuery) + '" 검색 결과가 없어요</p><p class="muted" style="font-size:13.5px;margin-top:4px">다른 검색어로 찾아보세요.</p></div>';
+    } else if (rule && allShopMenus.length) {
+      h += '<div class="card" style="text-align:center;padding:30px 16px"><p style="font-weight:700">설정한 조건에 맞는 메뉴가 없어요</p><p class="muted" style="font-size:13.5px;margin-top:4px">' + (isHost() ? '상단의 메뉴·가격 제한 버튼에서 조건을 넓혀 보세요.' : '수합자에게 메뉴 조건을 확인해 주세요.') + '</p></div>';
     } else {
       h += '<div class="card" style="text-align:center;padding:30px 16px"><p style="font-weight:700">아직 등록된 메뉴가 없어요</p><p class="muted" style="font-size:13.5px;margin-top:4px">메뉴판을 보고 첫 메뉴를 직접 추가해 주세요.</p></div>';
     }
 
-    if (!closed) {
+    const canAdd = !closed && (!rule || rule.allowAddMenu || isHost());
+    if (canAdd) {
       h += '<div class="menu-grid" style="margin-top:8px"><button type="button" class="mcard add-new" data-add>' +
         '<span style="font-size:24px;font-weight:700">＋</span><span style="font-weight:700;font-size:14px">찾는 메뉴가 없나요?</span><span class="tiny">빠진 메뉴 직접 추가하기</span></button></div>';
     }
     body.innerHTML = h;
+    const oer = $('#ordEditRule');
+    if (oer) oer.onclick = () => openRoomMenuRule();
   }
 
   function renderCartSec() {
@@ -3067,20 +3404,25 @@ function enterRoom(code, room0) {
       return;
     }
 
+    const allowedIdSet = shop && normalizeMenuRule(room.menuRule) ? new Set(allowedMenusOf(shop, room.menuRule).map(m => m.id)) : null;
+    const hasExcluded = !!(allowedIdSet && entries.some(([, it]) => !allowedIdSet.has(it.mid)));
+
     el.innerHTML =
       '<div class="card compact">' +
-        (existing ? '<div style="background:var(--ok-soft);color:var(--ok);padding:8px 12px;border-radius:10px;font-size:13px;font-weight:700;margin-bottom:10px">✓ 주문이 등록되어 있어요. 변경 후 아래 버튼을 누르면 수정됩니다.</div>' : '') +
+        (hasExcluded ? '<div style="background:var(--warn-soft);color:#92400E;padding:9px 12px;border-radius:10px;font-size:13px;font-weight:700;margin-bottom:10px">⚠ 수합자가 메뉴 조건을 변경했어요. "제외됨" 표시 메뉴를 빼고 다시 선택해 주세요.</div>' : '') +
+        (existing && !hasExcluded ? '<div style="background:var(--ok-soft);color:var(--ok);padding:8px 12px;border-radius:10px;font-size:13px;font-weight:700;margin-bottom:10px">✓ 주문이 등록되어 있어요. 변경 후 아래 버튼을 누르면 수정됩니다.</div>' : '') +
         '<div class="row" style="justify-content:space-between;margin-bottom:6px">' +
           '<h3 class="card-title" style="font-size:16px">내 주문서' + (me ? ' · ' + esc(me) : '') + '</h3>' +
           (isMobile ? '<button type="button" class="btn xs tonal" id="collapseCart">접기 ▾</button>' : '') +
         '</div>' +
         (entries.length ? '<div>' + entries.map(([lk, it]) => {
           const mObj = ((shop && shop.menus) || {})[it.mid];
+          const isExcl = !!(allowedIdSet && !allowedIdSet.has(it.mid));
           const showTemp = needsTempChoice(it.n, mObj && mObj.cat);
           const isDrink = !mObj || (mObj.cat !== '디저트·베이커리' && mObj.cat !== '식사·기타');
           return '<div class="cart-item" data-lk="' + esc(lk) + '">' +
             '<div class="cart-item-top">' +
-              '<div><div class="cart-item-name">' + esc(it.n) + '</div>' +
+              '<div><div class="cart-item-name">' + esc(it.n) + (isExcl ? ' <span class="badge danger">조건 제외됨</span>' : '') + '</div>' +
               '<div class="cart-item-price">' + (it.p > 0 ? won(it.p * it.q) : '정보 없음') + '</div></div>' +
               '<div class="row">' +
                 (isDrink && !closed ? '<button type="button" class="btn xs ghost" data-split="' + esc(lk) + '" title="옵션 다른 1잔 추가" ' + (it.q > 1 ? '' : 'hidden') + '>옵션 분리</button>' : '') +
@@ -3154,6 +3496,11 @@ function enterRoom(code, room0) {
       if (v.q > 0) items[k] = { mid: v.mid, n: v.n, p: Number(v.p) || 0, q: v.q, opt: v.opt || null };
     });
     if (!Object.keys(items).length) { toast('메뉴를 한 개 이상 담아 주세요'); return; }
+    if (shop && normalizeMenuRule(room.menuRule)) {
+      const allowedSet = new Set(allowedMenusOf(shop, room.menuRule).map(m => m.id));
+      const bad = Object.values(items).find(it => !allowedSet.has(it.mid));
+      if (bad) { toast('"' + bad.n + '" 메뉴는 현재 조건에서 제외되었어요. 빼고 다시 선택해 주세요.'); return; }
+    }
     const total = Object.values(items).reduce((s, i) => s + i.p * i.q, 0);
     const k = keyOf(me);
     const prev = (room.orders || {})[k];
@@ -3211,6 +3558,12 @@ function enterRoom(code, room0) {
       if (dup) { closeModal(); toast('이미 메뉴판에 있는 메뉴입니다'); return; }
       const mid = rid(6);
       await DB.set('shops/' + room.shopId + '/menus/' + mid, { name, price, cat, t: now() });
+      if (isHost() && room.menuRule && room.menuRule.mode === 'pick') {
+        const nextRule = clone(room.menuRule);
+        nextRule.pickedIds = [...new Set([...(nextRule.pickedIds || []), mid])];
+        nextRule.pickedNames = [...new Set([...(nextRule.pickedNames || []), name])];
+        await DB.set('rooms/' + code + '/menuRule', nextRule);
+      }
       closeModal();
       shop = shop || { menus: {} };
       shop.menus = shop.menus || {};
@@ -3268,8 +3621,10 @@ function enterRoom(code, room0) {
   }
 
   function inviteMessage() {
+    const ruleTxt = menuRuleSummary(room.menuRule, shop);
     return '[뭐 마실래?] ' + room.title + '\n' +
       '🏪 가게: ' + room.shopName + '\n' +
+      (ruleTxt ? '📌 주문 조건: ' + ruleTxt + '\n' : '') +
       (room.deadline ? '⏰ 마감: ' + hm(room.deadline) + '\n' : '') +
       '👉 바로 주문하기: ' + baseUrl() + '-' + room.pin + '\n' +
       '(링크 클릭 시 비밀번호 자동 입력 · 코드 ' + code + ' / 비번 ' + room.pin + ')';
@@ -3309,8 +3664,23 @@ function enterRoom(code, room0) {
     const link = safeUrl(room.shopLink);
     const myOrdered = !!(me && doneSet.has(keyOf(me)));
     const pct = roster.length ? clamp(Math.round((orders.length / roster.length) * 100), 0, 100) : 0;
+    const ruleConflicts = findOutOfRuleOrders(room, shop, room.menuRule);
 
     let h =
+      (ruleConflicts.length
+        ? '<div class="card compact" style="background:#FFFBEB;border:1.5px solid #F59E0B;margin-bottom:12px">' +
+            '<div class="row" style="justify-content:space-between;flex-wrap:wrap;margin-bottom:6px">' +
+              '<b style="color:#92400E;font-size:14.5px">⚠ 메뉴 조건 변경 · 재선택 필요 (' + ruleConflicts.length + '명)</b>' +
+              '<button class="btn xs primary" data-act="copyConflict">재선택 요청 복사</button>' +
+            '</div>' +
+            '<p class="tiny" style="color:var(--ink-2);margin-bottom:8px">아래 분들의 기존 주문이 변경된 가격/메뉴 조건에서 제외되었습니다.</p>' +
+            ruleConflicts.map(c =>
+              '<div class="row" style="justify-content:space-between;padding:5px 0;border-top:1px dashed #FDE68A">' +
+                '<div style="font-size:13.5px"><b>' + esc(c.name) + '</b> <span class="tiny">(' + esc(c.badItems.join(', ')) + ')</span></div>' +
+                '<button class="btn xs tonal" data-proxy="' + esc(c.name) + '">대리 수정</button>' +
+              '</div>'
+            ).join('') +
+          '</div>' : '') +
       (!myOrdered && !closed
         ? '<div class="card compact" style="background:var(--brand-soft);border-color:var(--brand-border);display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px">' +
             '<div><b style="color:var(--brand-d);font-size:14px">🙋 수합자님 주문도 잊지 마세요!</b><div class="tiny" style="color:var(--ink-2)">상단 탭 또는 오른쪽 버튼으로 내 메뉴를 먼저 담을 수 있어요.</div></div>' +
@@ -3365,9 +3735,12 @@ function enterRoom(code, room0) {
               ).join('')
             : '<p class="muted" style="padding:10px 0">아직 들어온 주문이 없어요. 초대 문구를 공유해 보세요!</p>') +
         '</div>' +
-        '<button class="btn ' + (closed ? 'tonal' : 'dark') + ' big" data-act="close" style="margin-top:14px">' +
-          (closed ? '🔓 마감 해제하고 추가 주문 받기' : '🔒 주문 마감하고 집계 확정하기') +
-        '</button>';
+        (closed
+          ? '<div class="grid2" style="margin-top:14px">' +
+              '<button class="btn soft big" data-act="openRule">🎯 메뉴·가격 재조정</button>' +
+              '<button class="btn tonal big" data-act="close">🔓 마감 해제</button>' +
+            '</div>'
+          : '<button class="btn dark big" data-act="close" style="margin-top:14px">🔒 주문 마감하고 집계 확정하기</button>');
     } else if (htab === 'o') {
       h +=
         (unknowns.length ?
@@ -3533,6 +3906,12 @@ function enterRoom(code, room0) {
       if (!actBtn) return;
       const a = actBtn.dataset.act;
       if (a === 'goMyOrder') { setMode('order'); }
+      else if (a === 'openRule') { openRoomMenuRule(); }
+      else if (a === 'copyConflict') {
+        const conf = findOutOfRuleOrders(room, shop, room.menuRule);
+        const rTxt = menuRuleSummary(room.menuRule, shop);
+        copyText('[뭐 마실래?] 메뉴 조건이 "' + rTxt + '"(으)로 변경되었어요.\n재선택 부탁드리는 분: ' + conf.map(c => c.name).join(', ') + '\n👉 다시 고르기: ' + baseUrl() + '-' + room.pin, '재선택 요청 문구를 복사했어요');
+      }
       else if (a === 'ci') copyText(inviteMessage(), '초대 문구를 복사했어요! 단톡방에 붙여넣으세요.');
       else if (a === 'cl') copyText(baseUrl() + '-' + room.pin, '자동 입장 링크를 복사했어요');
       else if (a === 'share') shareOrCopy(room.title, inviteMessage(), baseUrl() + '-' + room.pin);
@@ -3686,10 +4065,13 @@ function enterRoom(code, room0) {
           applyAutoMenus(room.shopId, shop, shop.menus);
         }
       }
+      renderHead();
       if (mode === 'order') {
         renderMapSection();
         renderMenuFilterAndCards();
         renderCartSec();
+      } else {
+        renderHostView();
       }
     });
   }
