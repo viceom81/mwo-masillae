@@ -999,7 +999,7 @@ const $ = (s, r = document) => r ? r.querySelector(s) : null;
 const $$ = (s, r = document) => r ? Array.from(r.querySelectorAll(s)) : [];
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const won = n => (Math.round(Number(n)) || 0).toLocaleString('ko-KR') + '원';
-const ptx = n => Number(n) > 0 ? won(n) : '정보 없음';
+const ptx = n => Number(n) > 0 ? won(n) : '가격 미정';
 const now = () => Date.now();
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const clone = o => o == null ? o : JSON.parse(JSON.stringify(o));
@@ -2408,7 +2408,7 @@ function viewHome() {
           '</div><span class="chev">›</span></a>'
       ).join('') + '</div>' : '') +
     (ls.get('mwo_admin_ok', '') ? '<a class="card compact" href="#/shops" style="display:flex;align-items:center;gap:12px"><div class="mcard-ic">' + icon('latte') + '</div><div><div style="font-weight:700">단골 가게 관리</div><div class="tiny">메뉴판·가격 편집</div></div></a>' : '') +
-    '<div class="foot-links"><span>24개 주요 카페 브랜드 전체 메뉴 내장</span><span>·</span><span>7일 후 방 자동 파기</span>' + (ls.get('mwo_admin_ok', '') ? '<span>·</span><a href="#/admin" style="color:var(--muted)">관리자</a>' : '') + '</div><div id="admHint"></div>' +
+    '<div class="foot-links"><span>24개 주요 카페 브랜드 전체 메뉴 내장</span><span>·</span><span>7일 후 방 자동 파기</span>' + (ls.get('mwo_admin_ok', '') ? '<span>·</span><a href="#/admin" style="color:var(--muted)">관리자</a>' : '') + '</div>' +
     '<div class="foot-links" style="margin-top:6px"><img src="jigubyeol.svg" alt="" style="width:22px;height:22px;vertical-align:-6px"><span>만든이 <b>지구별</b></span></div>'
   );
   const go = () => {
@@ -2420,7 +2420,6 @@ function viewHome() {
   };
   $('#jb').onclick = go;
   $('#jc').onkeydown = e => { if (e.key === 'Enter') go(); };
-  if (isHostDevice() && !ls.get('mwo_admin_ok', '')) DB.get('admin/h').then(h => { const el = $('#admHint'); if (el && !h) el.innerHTML = '<div class="card compact" style="margin-top:10px;background:#FFFBEB;border-color:#FDE68A"><b style="font-size:13.5px">관리자 비밀번호가 아직 없어요</b><div class="tiny" style="margin:4px 0 8px">정하기 전에는 방을 만든 기기라면 누구나 관리 화면에 들어갈 수 있어요.</div><a class="btn sm primary" href="#/admin">관리자 비밀번호 정하기</a></div>'; }).catch(() => {});
   const clr = $('#clrRec');
   if (clr) clr.onclick = () => { ls.set('mwo_recent', []); viewHome(); };
   // 서버에 없는 방(삭제·만료)은 목록에서 지운다
@@ -3993,6 +3992,11 @@ function enterRoom(code, room0) {
       const bad = Object.values(items).find(it => !allowedSet.has(it.mid));
       if (bad) { toast('"' + bad.n + '" 메뉴는 현재 조건에서 제외되었어요. 빼고 다시 선택해 주세요.'); return; }
     }
+    const lateEdit = isClosed(room) && isHost();
+    if (lateEdit) {
+      if (silent) { toast('마감된 방이라 자동 저장하지 않아요. "주문 수정 저장하기"를 눌러 주세요'); return; }
+      if (!await askConfirm('이미 마감된 주문방이에요. 수합자 권한으로 ' + me + ' 님 주문을 바꿀까요? (마감 후 변경으로 표시돼요)')) return;
+    }
     const unk = Object.values(items).filter(i => !(i.p > 0));
     if (unk.length && !silent && !await askConfirm('가격을 모르는 메뉴가 있어요 (' + unk.map(i => i.n).join(', ') + '). 금액은 수합자가 정산 때 확인해요. 그래도 주문할까요?')) return;
     const total = Object.values(items).reduce((s, i) => s + i.p * i.q, 0);
@@ -4004,6 +4008,7 @@ function enterRoom(code, room0) {
       note: (note || '').trim().slice(0, 60),
       total,
       paid: !!(prev && prev.paid),
+      ...(lateEdit ? { late: now() } : (prev && prev.late ? { late: prev.late } : {})),
       at: now()
     });
     if (silent) { toast('✓ 수정 내용이 자동 저장됐어요'); return; }
@@ -4149,7 +4154,7 @@ function enterRoom(code, room0) {
       (ruleTxt ? '📌 주문 조건: ' + ruleTxt + '\n' : '') +
       (room.deadline ? '⏰ 마감: ' + hm(room.deadline) + '\n' : '') +
       '👉 바로 주문하기: ' + baseUrl() + '-' + room.pin + '\n' +
-      '(링크 클릭 시 비밀번호 자동 입력 · 코드 ' + code + ' / 비번 ' + room.pin + ')';
+      '(위 링크를 누르면 바로 입장돼요)';
   }
 
   function orderSummaryText() {
@@ -4527,7 +4532,7 @@ function enterRoom(code, room0) {
                 const finalAmt = (o.total || 0) + shareExtra;
                 return '<div class="list-row">' +
                   '<div class="list-row-main">' +
-                    '<div class="list-row-title">' + esc(o.name) + (o.paid ? ' <span class="badge ok">입금완료</span>' : '') + '</div>' +
+                    '<div class="list-row-title">' + esc(o.name) + (o.paid ? ' <span class="badge ok">입금완료</span>' : '') + (o.late ? ' <span class="badge warn">마감 후 변경</span>' : '') + '</div>' +
                     '<div class="list-row-sub">' + Object.values(o.items || {}).map(i => esc(formatItemLabel(i)) + ' ' + (Number(i.q) || 0)).join(', ') + '</div>' +
                   '</div>' +
                   '<div class="row">' +
@@ -4862,7 +4867,7 @@ function enterRoom(code, room0) {
 async function requireAdminPw(reason) {
   let saved = null;
   try { saved = await DB.get('admin/h'); } catch (e) {}
-  if (!saved) return true;
+  if (!saved) { toast('관리자 비밀번호가 아직 없어서 할 수 없어요. 책임자께 문의해 주세요'); return false; }
   if (ls.get('mwo_admin_ok', '') === saved) return true;
   return new Promise(res => {
     openModal(
@@ -4896,8 +4901,9 @@ async function canEditShopsOld() {
 async function canEditShopsStrict() {
   let saved = null;
   try { saved = await DB.get('admin/h'); } catch (e) {}
-  return saved ? ls.get('mwo_admin_ok', '') === saved : isHostDevice();
+  return !!saved && ls.get('mwo_admin_ok', '') === saved;
 }
+const ADMIN_SETUP_HASH = '3802454729872529'; // 최초 관리자 설정용 설치 코드의 해시 (코드 자체는 소유자만 앎)
 const adminHash = p => {
   let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
   const t = 'mwo|' + p;
@@ -4918,16 +4924,13 @@ async function viewAdmin() {
   const saved = await DB.get('admin/h');
   if (t !== navTok) return;
 
-  if (!saved && !isHostDevice()) {
-    shell('<div class="card" style="max-width:440px;margin:20px auto;text-align:center"><span class="badge brand">책임자 전용</span><h2 class="card-title" style="margin:8px 0 6px">아직 관리자가 정해지지 않았어요</h2><p class="card-sub">관리자 비밀번호는 주문방을 만든 기기에서 처음 한 번만 정할 수 있어요. 책임자께 문의해 주세요.</p></div>', { back: '#/' });
-    return;
-  }
   if (ls.get('mwo_admin_ok', '') !== (saved || '-') || !saved) {
     shell(
       '<div class="card" style="max-width:440px;margin:20px auto">' +
         '<span class="badge brand">책임자 전용</span>' +
         '<h2 class="card-title" style="font-size:21px;margin:8px 0 4px">시스템 관리자 인증</h2>' +
         '<p class="card-sub" style="margin-bottom:16px">' + (saved ? '관리자 비밀번호를 입력해 주세요.' : '처음 오셨네요! 사용할 관리자 비밀번호(4자 이상)를 설정해 주세요.') + '</p>' +
+        (saved ? '' : '<input id="apk" type="password" placeholder="설치 코드 (소유자만 알아요)" autocomplete="off" style="margin-bottom:8px">') +
         '<input id="ap1" type="password" placeholder="관리자 비밀번호" autocomplete="off">' +
         (saved ? '' : '<input id="ap2" type="password" placeholder="비밀번호 한 번 더 입력" autocomplete="off" style="margin-top:8px">') +
         '<button class="btn primary big" id="apb" style="margin-top:12px">' + (saved ? '인증하고 열기' : '비밀번호 설정 완료') + '</button>' +
@@ -4939,6 +4942,7 @@ async function viewAdmin() {
       if (v.length < 4) { toast('비밀번호는 4자리 이상이어야 해요'); return; }
       const h = adminHash(v);
       if (!saved) {
+        if (adminHash(($('#apk').value || '').trim().toUpperCase()) !== ADMIN_SETUP_HASH) { toast('설치 코드가 맞지 않아요'); return; }
         if (v !== ($('#ap2').value || '')) { toast('두 번 입력한 비밀번호가 달라요'); return; }
         await DB.set('admin/h', h); ls.set('mwo_admin_ok', h); viewAdmin(); return;
       }
