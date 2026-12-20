@@ -67,6 +67,7 @@ label{display:block;font-size:14px;color:var(--sub);margin:10px 0 4px}
 .prow label{display:flex;align-items:center;gap:4px;margin:0;font-size:13px}.prow label input{width:18px;min-height:18px;height:18px}
 .x{border:0;background:transparent;font-size:22px;color:var(--sub);cursor:pointer;min-width:30px}
 .okbar{background:#e8f6ea;color:#1f6b33;border-radius:10px;padding:8px 12px;margin-bottom:8px;font-weight:700;font-size:15px}.foot{text-align:center;margin:18px 0 6px}.foot a{color:#8a7a6a;font-size:13px}.htabs{margin-bottom:10px}.htabs button{font-size:15px}details.more{margin-top:10px}details.more summary{cursor:pointer;font-weight:700;padding:6px 0}.fpr{display:flex;gap:6px;align-items:center;margin:6px 0}.fpr span{flex:1;font-weight:700}.fpr input{width:96px}.next{background:#fff4e8;border-radius:10px;padding:8px 12px;margin:10px 0;font-size:14px}
+.pickl{max-height:48vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:0 10px}.pk{display:flex;align-items:center;gap:10px;margin:0;padding:9px 0;border-top:1px solid var(--line);font-size:15px;color:inherit}.pk:first-child{border-top:0}.pk input{width:20px;height:20px;min-height:20px;flex:none}.pk span{flex:1}.pk b{white-space:nowrap}
 .stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .stat{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 12px}.stat small{display:block}.stat b{font-size:22px}
 .seg{display:flex;gap:6px}.seg button{flex:1;min-height:40px;border:1px solid var(--line);background:#fff;border-radius:10px;font:inherit;cursor:pointer}.seg button.on{background:var(--main);border-color:var(--main);color:#fff;font-weight:700}
@@ -229,11 +230,30 @@ function parseMenus(text){text=String(text||'').trim();if(!text)return{menus:[]}
     return{name:j.name,link:j.link,menus:arr.map(m=>({name:String(m.name||'').trim().slice(0,30),price:Number(String(m.price).replace(/[^\d]/g,''))||0})).filter(m=>m.name)}}catch(e){}}
   const menus=[];text.split(/\r?\n/).forEach(line=>{line=line.trim();if(!line)return;const m=line.match(/^(.*?)[\s,:\t·]*(\d[\d,]*)\s*원?\s*$/);if(m&&m[1].trim())menus.push({name:m[1].trim().slice(0,30),price:Number(m[2].replace(/,/g,''))})});
   // 네이버 메뉴 화면을 그대로 복사한 글(이름 줄, 설명 줄, 가격 줄)도 읽어요
-  const alt=[],skip=/^(대표|인기|추천|사진|new|best|품절|신메뉴|이벤트|메뉴|더보기|접기|\+|원)$/i;let buf=[];
+  const alt=[],skip=/^(대표|인기|추천|사진|new|best|품절|신메뉴|이벤트|메뉴(\s*\d+)?|더보기|접기|\+|원|\d+)$/i;let buf=[];
   text.split(/\r?\n/).forEach(line=>{line=line.trim();if(!line)return;const p=line.match(/^(?:가격\s*)?(\d[\d,]*)\s*원$/);
     if(p){if(buf.length)alt.push({name:buf[0].slice(0,30),price:Number(p[1].replace(/,/g,''))});buf=[]}else if(!skip.test(line))buf.push(line)});
   const seen=new Set(),best=(alt.length>menus.length?alt:menus).filter(m=>m.price>0&&!seen.has(m.name)&&seen.add(m.name));
   return{menus:best}}
+function pickImport(shopId,shop,r,done){
+  const have=new Set(menusOf(shop).map(m=>m.name.toLowerCase()));
+  const rows=r.menus.map((m,i)=>({...m,i,dup:have.has(m.name.toLowerCase())}));
+  const sel=new Set(rows.filter(x=>!x.dup).map(x=>x.i));
+  openModal('<h3>가져온 메뉴 · 보여줄 메뉴 고르기</h3><p class="muted" style="margin:0 0 6px;font-size:14px">'+rows.length+'개를 찾았어요. 방에 보여줄 메뉴만 체크하세요.</p>'
+   +'<div class="row"><input id="pq" placeholder="메뉴 검색 (예: 딸기)" autocomplete="off"></div>'
+   +'<div class="acts" style="margin:8px 0"><button class="btn sm" id="pa">모두 선택</button><button class="btn sm" id="pn">모두 해제</button><button class="btn sm" id="pf">검색된 것만 선택</button></div>'
+   +'<div id="pl" class="pickl"></div><div class="acts" style="margin-top:10px"><button class="btn" id="px">취소</button><button class="btn primary" id="po"></button></div>');
+  const shown=()=>{const q=($('#pq').value||'').trim().toLowerCase();return rows.filter(x=>!q||x.name.toLowerCase().includes(q))};
+  const draw=()=>{$('#pl').innerHTML=shown().map(x=>'<label class="pk"><input type="checkbox" data-i="'+x.i+'" '+(sel.has(x.i)?'checked':'')+'><span>'+esc(x.name)+(x.dup?' <small>(이미 있음)</small>':'')+'</span><b>'+won(x.price)+'</b></label>').join('')||'<p class="muted">검색 결과가 없어요</p>';
+    $('#po').textContent='선택한 '+[...sel].filter(i=>!rows[i].dup).length+'개 넣기'};
+  draw();$('#pq').oninput=draw;$('#px').onclick=closeModal;
+  $('#pl').onchange=e=>{const c=e.target.closest('[data-i]');if(!c)return;c.checked?sel.add(+c.dataset.i):sel.delete(+c.dataset.i);draw()};
+  $('#pa').onclick=()=>{rows.forEach(x=>{if(!x.dup)sel.add(x.i)});draw()};$('#pn').onclick=()=>{sel.clear();draw()};
+  $('#pf').onclick=()=>{sel.clear();shown().forEach(x=>{if(!x.dup)sel.add(x.i)});draw()};
+  $('#po').onclick=async()=>{const up={};let n=0;rows.forEach(x=>{if(sel.has(x.i)&&!x.dup){up['menus/'+rid(6)]={name:x.name,price:x.price,t:now()+x.i};n++}});
+    if(!n){toast('넣을 메뉴를 체크해 주세요');return}
+    if(!shop.name&&r.name)up.name=r.name;if(!shop.link&&safeUrl(r.link))up.link=r.link;
+    await DB.update('shops/'+shopId,up);closeModal();toast(n+'개 넣었어요');if(done)done()}}
 const parseRoster=t=>[...new Set(String(t||'').split(/[\n,]+/).map(s=>s.trim().slice(0,12)).filter(Boolean))].slice(0,60);
 function shell(html,opts={}){
   $('#app').innerHTML=(DB&&DB.demo?'<div class="demo">체험 모드 · 이 기기 브라우저에만 저장돼요 (Firebase 연결 전)</div>':'')
@@ -440,7 +460,7 @@ async function viewShop(id){
      +(isNew?'<p class="muted">가게를 등록한 뒤에 메뉴를 넣을 수 있어요.</p>':
       '<div class="card"><h3>메뉴 ('+ms.length+')</h3>'+notes+'<p class="muted" style="margin:0 0 6px;font-size:13px">배달가를 넣으면 주문할 때 배달가로 계산해요. 비워 두면 매장가로 계산해요.</p><div id="ml">'+ms.map(m=>'<div class="mrow" data-mid="'+m.id+'"><input class="mn" maxlength="30" value="'+esc(m.name)+'" aria-label="메뉴 이름"><input class="mp" type="number" inputmode="numeric" value="'+m.price+'" aria-label="매장가"'+(m.ref?' style="background:#FFF6D6"':'')+' placeholder="매장가"><input class="md" type="number" inputmode="numeric" value="'+(m.dp||'')+'" aria-label="배달가" placeholder="배달가"><button class="btn sm danger" data-del>삭제</button></div>').join('')+'</div>'
       +'<div class="mrow"><input id="an" maxlength="30" placeholder="새 메뉴 이름"><input id="ap" type="number" inputmode="numeric" placeholder="매장가"><input id="ad" type="number" inputmode="numeric" placeholder="배달가"><button class="btn sm" id="aa">추가</button></div></div>'
-      +'<div class="card"><h3>메뉴 한꺼번에 넣기</h3><p class="muted" style="margin:0 0 6px;font-size:14px">한 줄에 하나씩 "메뉴이름 가격"으로 붙여 넣거나, Claude가 만들어 준 JSON을 그대로 붙여 넣어요.</p><textarea id="bt" placeholder="김치찌개 9000&#10;제육덮밥 9500"></textarea><div style="margin-top:8px"><button class="btn" id="bb">넣기</button></div></div>'
+      +'<div class="card"><h3>메뉴 한꺼번에 넣기</h3><p class="muted" style="margin:0 0 6px;font-size:14px">네이버·카카오맵의 "메뉴" 화면에서 글을 길게 눌러 <b>전체 선택 → 복사</b>한 뒤 여기에 붙여 넣으세요. 읽어 와서 <b>보여줄 메뉴만 골라</b> 넣을 수 있어요. ("이름 가격" 줄이나 JSON도 돼요)</p><textarea id="bt" placeholder="김치찌개 9000&#10;제육덮밥 9500"></textarea><div style="margin-top:8px"><button class="btn primary" id="bb">메뉴 읽어 오기</button></div></div>'
       +'<button class="btn danger" id="ds">이 가게 삭제</button>'),{back:'#/shops'});
     $('#ss').onclick=async()=>{const name=$('#sn').value.trim();if(!name){toast('가게 이름을 써 주세요');return}
       const link=$('#sl').value.trim();if(link&&!safeUrl(link)){toast('링크는 https:// 로 시작해야 해요');return}
@@ -454,11 +474,8 @@ async function viewShop(id){
     $('#ml').addEventListener('click',async e=>{if(!e.target.closest('[data-del]'))return;const row=e.target.closest('[data-mid]');if(!confirm('이 메뉴를 지울까요?'))return;await DB.remove('shops/'+id+'/menus/'+row.dataset.mid);reload()});
     $('#aa').onclick=async()=>{const name=$('#an').value.trim();if(!name){toast('메뉴 이름을 써 주세요');return}
       await DB.set('shops/'+id+'/menus/'+rid(6),{name,price:Math.max(0,Number($('#ap').value)||0),dp:Math.max(0,Number($('#ad').value)||0)||null,t:now()});reload()};
-    $('#bb').onclick=async()=>{const r=parseMenus($('#bt').value);if(!r.menus.length){toast('읽을 수 있는 메뉴가 없어요. "이름 가격" 형식인지 봐 주세요');return}
-      const have=new Set(menusOf(shop).map(m=>m.name.toLowerCase()));const up={};let n=0;
-      r.menus.forEach((m,i)=>{if(have.has(m.name.toLowerCase()))return;have.add(m.name.toLowerCase());up['menus/'+rid(6)]={name:m.name,price:m.price,t:now()+i};n++});
-      if(!shop.name&&r.name)up.name=r.name;if(!shop.link&&safeUrl(r.link))up.link=r.link;
-      if(!n){toast('이미 있는 메뉴예요');return}await DB.update('shops/'+id,up);toast(n+'개 넣었어요');reload()};
+    $('#bb').onclick=()=>{const r=parseMenus($('#bt').value);if(!r.menus.length){toast('읽을 수 있는 메뉴가 없어요. 메뉴 이름과 가격이 같이 복사됐는지 봐 주세요');return}
+      pickImport(id,shop,r,reload)};
     $('#ds').onclick=async()=>{if(!confirm('가게와 메뉴를 모두 지울까요? (이미 열린 방은 그대로 남아요)'))return;await DB.remove('shops/'+id);location.hash='#/shops'}}}
 
 // ───────── 방 만들기 ─────────
@@ -564,9 +581,8 @@ function enterRoom(code,room0){
      +(kid?'<p class="muted" style="margin:0;padding:0 12px 8px;font-size:13px">고정된 지점이에요. 위쪽 "메뉴" 탭을 눌러 보세요.'+(isHost()?' 지점이 다르면 위의 "📍 근처에서 가게 바꾸기"로 다시 고르세요.':'')+'</p>':id?'':'<p class="muted" style="margin:0;padding:0 12px 8px;font-size:13px">'+(sh?'고정된 지점이에요. 위쪽 "메뉴" 탭을 눌러 보세요.'+(isHost()?' (메뉴 화면까지 고정하려면 아래에 긴 주소를 넣으세요)':''):'① 우리 지점을 누르고 ② 위쪽 "메뉴" 탭을 눌러 보세요.'+(isHost()?' 지점을 정했으면 아래에 주소를 넣어 모두에게 고정하세요.':''))+'</p>')
      +'<iframe title="네이버 지도 메뉴판" loading="lazy" referrerpolicy="no-referrer" src="'+esc(src)+'"></iframe>'
      +(isHost()?'<details style="padding:8px 12px"><summary style="cursor:pointer;font-weight:700">메뉴를 앱에 넣기 (수합자)</summary><p class="muted" style="margin:6px 0;font-size:13px">① 위 메뉴판의 "메뉴" 화면에서 글을 전체 선택해 복사 → 아래에 붙여넣고 "메뉴 넣기"<br>② 필요하면 가게 주소를 붙여넣어 메뉴판 고정</p><textarea id="nvtx" rows="4" placeholder="네이버 메뉴 글 붙여넣기"></textarea><div class="acts" style="margin:6px 0"><button class="btn primary" id="nvmn">메뉴 넣기</button></div>'+(id?'':'<div class="row"><input id="nvin" placeholder="'+(sh?'메뉴 화면까지 고정: 주소창의 긴 주소':'네이버 지도 주소 붙여넣기')+'"><button class="btn" id="nvok">고정</button></div><small class="muted">메뉴 화면까지 바로 고정하려면 브라우저(크롬)에서 그 지점을 열고 <b>주소창의 긴 주소</b>(숫자가 들어 있어요)를 넣으세요. 앱 공유 링크(naver.me)는 지점 첫 화면까지만 고정돼요.</small>')+'</details>':'');
-    const mn=$('#nvmn');if(mn)mn.onclick=async()=>{const r=parseMenus($('#nvtx').value);if(!r.menus.length){toast('읽을 수 있는 메뉴가 없어요. 메뉴 이름과 가격이 보이게 복사해 주세요');return}
-      const have=new Set(menusOf(shop).map(m=>m.name.toLowerCase()));const up={};let n=0;r.menus.forEach((m,i)=>{if(have.has(m.name.toLowerCase()))return;have.add(m.name.toLowerCase());up['menus/'+rid(6)]={name:m.name,price:m.price,t:now()+i};n++});
-      if(!n){toast('이미 있는 메뉴예요');return}await DB.update('shops/'+room.shopId,up);$('#nvtx').value='';toast(n+'개 넣었어요')};
+    const mn=$('#nvmn');if(mn)mn.onclick=()=>{const r=parseMenus($('#nvtx').value);if(!r.menus.length){toast('읽을 수 있는 메뉴가 없어요. 메뉴 이름과 가격이 보이게 복사해 주세요');return}
+      pickImport(room.shopId,shop||{menus:{}},r,()=>{const t=$('#nvtx');if(t)t.value=''})};
     $('#navt').onclick=()=>{navOff=!navOff;renderNav(true)};
     const ok=$('#nvok');if(ok)ok.onclick=async()=>{const raw=$('#nvin').value,n=naverId(raw),sf=naverShort(raw);if(!n&&!sf){toast('네이버 지도 링크가 아니에요');return}await DB.update('shops/'+room.shopId,n?{nid:n,nurl:null}:{nurl:sf});toast(n?'그 지점의 메뉴 화면을 고정했어요':'그 지점 화면을 고정했어요')}}
   function selectName(n,quiet){me=n.trim().slice(0,12);ls.set('mwo_myname',me);typing=false;
