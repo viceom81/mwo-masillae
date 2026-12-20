@@ -267,9 +267,9 @@ function editRoomModal(code,room,done){
     if($('#ere').checked){up.expiresAt=now()+ROOM_DAYS*86400000;await DB.set('roomIndex/'+code,up.expiresAt)}
     await DB.update('rooms/'+code,up);closeModal();toast('저장했어요');if(done)done()}}
 function nearbySwitch(code,room){openNearby(async it=>{
-  const shops=(await DB.get('shops'))||{};const have=Object.entries(shops).find(([id,x])=>(x.name||'').trim()===it.name.trim());
-  let id,name=it.name.slice(0,40),link=safeUrl(it.url);
-  if(have){id=have[0];link=have[1].link||link}else{id=rid(8);await DB.set('shops/'+id,{name,link,updatedAt:now()})}
+  const shops=(await DB.get('shops'))||{};const kid=kakaoId(it.url);const have=Object.entries(shops).find(([id,x])=>(x.name||'').trim()===it.name.trim()&&(!kid||!x.kid||x.kid===kid));
+  let id,name=it.name.slice(0,40),link=kid?'':safeUrl(it.url);
+  if(have){id=have[0];link=have[1].link||link;if(kid&&have[1].kid!==kid)await DB.update('shops/'+id,{kid})}else{id=rid(8);await DB.set('shops/'+id,{name,link,kid:kid||null,updatedAt:now()})}
   const cur=have?have[1]:{menus:{}};let n=menusOf(cur).length;if(!n)n=await applyPreset(id,name)||0;
   await DB.update('rooms/'+code,{shopId:id,shopName:name,shopLink:link});
   if(n){toast('가게를 '+name+'(으)로 바꿨어요')}else{toast('가게를 바꿨어요. 메뉴를 넣어 주세요');location.hash='#/shop/'+id}})}
@@ -342,6 +342,7 @@ function loadKakao(){
     s.src='https://dapi.kakao.com/v2/maps/sdk.js?appkey='+encodeURIComponent(KAKAO_JS_KEY)+'&libraries=services&autoload=false';
     s.onload=()=>kakao.maps.load(res);s.onerror=()=>{kakaoReady=null;rej(new Error('kakao-load'))};document.head.appendChild(s)});
   return kakaoReady}
+const kakaoId=u=>{const m=/place\.map\.kakao\.com\/(?:[a-z]+\/)?(\d{5,12})/.exec(String(u||''));return m?m[1]:null};
 const km=(a,b,c,d)=>{const r=Math.PI/180,x=(c-a)*r,y=(d-b)*r,h=Math.sin(x/2)**2+Math.cos(a*r)*Math.cos(c*r)*Math.sin(y/2)**2;return Math.round(12742000*Math.asin(Math.sqrt(h)))};
 const fmtDist=d=>d==null?'':(d<1000?d+'m':(d/1000).toFixed(1)+'km');
 function searchKakao(o){return loadKakao().then(()=>new Promise((res,rej)=>{
@@ -420,7 +421,7 @@ async function viewShops(){
   $('#nbo').onclick=()=>openNearby(async it=>{
     const have=arr.find(s=>(s.name||'').trim()===it.name.trim());
     if(have){toast('이미 등록된 가게예요');location.hash='#/shop/'+have.id;return}
-    const sid=rid(8);await DB.set('shops/'+sid,{name:it.name.slice(0,40),link:safeUrl(it.url),updatedAt:now()});const pn=await applyPreset(sid,it.name);toast(pn?'등록하고 기본 메뉴 '+pn+'개를 넣었어요':'등록했어요. 메뉴를 넣어 주세요');location.hash='#/shop/'+sid})}
+    const sid=rid(8);await DB.set('shops/'+sid,{name:it.name.slice(0,40),link:kakaoId(it.url)?'':safeUrl(it.url),kid:kakaoId(it.url),updatedAt:now()});const pn=await applyPreset(sid,it.name);toast(pn?'등록하고 기본 메뉴 '+pn+'개를 넣었어요':'등록했어요. 메뉴를 넣어 주세요');location.hash='#/shop/'+sid})}
 
 async function viewShop(id){
   const t=navTok;const isNew=id==='new';
@@ -550,12 +551,12 @@ function enterRoom(code,room0){
     $('#cartSec').addEventListener('input',e=>{if(e.target.id==='note')note=e.target.value});
   }
   let navShown='',navOff=false;
-  function renderNav(force){const el=$('#navSec');if(!el)return;const id=shop&&shop.nid?String(shop.nid):'',sh=!id&&shop&&shop.nurl?String(shop.nurl):'';
-    const key=id||sh||'q';if(!force&&key===navShown)return;navShown=key;const wp=document.querySelector('.wrap');
+  function renderNav(force){const el=$('#navSec');if(!el)return;const kid=shop&&shop.kid?String(shop.kid):'';const id=shop&&shop.nid?String(shop.nid):'',sh=!id&&shop&&shop.nurl?String(shop.nurl):'';
+    const key=kid?'k'+kid:(id||sh||'q');if(!force&&key===navShown)return;navShown=key;const wp=document.querySelector('.wrap');
     el.hidden=false;pane.classList.add('nv');if(wp)wp.classList.add('nv');el.classList.toggle('off',navOff);
-    const src=id?naverMenuUrl(id):(sh||'https://pcmap.place.naver.com/place/list?query='+encodeURIComponent(room.shopName));
-    el.innerHTML='<div class="nh"><span>네이버 지도 메뉴판</span><button class="btn sm" id="navt">'+(navOff?'펴기':'접기')+'</button></div>'
-     +(id?'':'<p class="muted" style="margin:0;padding:0 12px 8px;font-size:13px">'+(sh?'고정된 지점이에요. 위쪽 "메뉴" 탭을 눌러 보세요.'+(isHost()?' (메뉴 화면까지 고정하려면 아래에 긴 주소를 넣으세요)':''):'① 우리 지점을 누르고 ② 위쪽 "메뉴" 탭을 눌러 보세요.'+(isHost()?' 지점을 정했으면 아래에 주소를 넣어 모두에게 고정하세요.':''))+'</p>')
+    const src=kid?'https://place.map.kakao.com/'+encodeURIComponent(kid):id?naverMenuUrl(id):(sh||'https://pcmap.place.naver.com/place/list?query='+encodeURIComponent(room.shopName));
+    el.innerHTML='<div class="nh"><span>'+(kid?'카카오맵 가게 화면':'네이버 지도 메뉴판')+'</span><button class="btn sm" id="navt">'+(navOff?'펴기':'접기')+'</button></div>'
+     +(kid?'<p class="muted" style="margin:0;padding:0 12px 8px;font-size:13px">고정된 지점이에요. 위쪽 "메뉴" 탭을 눌러 보세요.'+(isHost()?' 지점이 다르면 위의 "📍 근처에서 가게 바꾸기"로 다시 고르세요.':'')+'</p>':id?'':'<p class="muted" style="margin:0;padding:0 12px 8px;font-size:13px">'+(sh?'고정된 지점이에요. 위쪽 "메뉴" 탭을 눌러 보세요.'+(isHost()?' (메뉴 화면까지 고정하려면 아래에 긴 주소를 넣으세요)':''):'① 우리 지점을 누르고 ② 위쪽 "메뉴" 탭을 눌러 보세요.'+(isHost()?' 지점을 정했으면 아래에 주소를 넣어 모두에게 고정하세요.':''))+'</p>')
      +'<iframe title="네이버 지도 메뉴판" loading="lazy" referrerpolicy="no-referrer" src="'+esc(src)+'"></iframe>'
      +(isHost()?'<details style="padding:8px 12px"><summary style="cursor:pointer;font-weight:700">메뉴를 앱에 넣기 (수합자)</summary><p class="muted" style="margin:6px 0;font-size:13px">① 위 메뉴판의 "메뉴" 화면에서 글을 전체 선택해 복사 → 아래에 붙여넣고 "메뉴 넣기"<br>② 필요하면 가게 주소를 붙여넣어 메뉴판 고정</p><textarea id="nvtx" rows="4" placeholder="네이버 메뉴 글 붙여넣기"></textarea><div class="acts" style="margin:6px 0"><button class="btn primary" id="nvmn">메뉴 넣기</button></div>'+(id?'':'<div class="row"><input id="nvin" placeholder="'+(sh?'메뉴 화면까지 고정: 주소창의 긴 주소':'네이버 지도 주소 붙여넣기')+'"><button class="btn" id="nvok">고정</button></div><small class="muted">메뉴 화면까지 바로 고정하려면 브라우저(크롬)에서 그 지점을 열고 <b>주소창의 긴 주소</b>(숫자가 들어 있어요)를 넣으세요. 앱 공유 링크(naver.me)는 지점 첫 화면까지만 고정돼요.</small>')+'</details>':'');
     const mn=$('#nvmn');if(mn)mn.onclick=async()=>{const r=parseMenus($('#nvtx').value);if(!r.menus.length){toast('읽을 수 있는 메뉴가 없어요. 메뉴 이름과 가격이 보이게 복사해 주세요');return}
