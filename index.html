@@ -4129,7 +4129,7 @@ function enterRoom(code, room0) {
   // ── 담기 도우미: 메뉴 한 줄씩 크게 보여 주고 '담았어요'로 넘기는 화면 (휴대폰에서 배달앱과 오가며 담을 때) ──
   function chkKeyOf(t) { return String(t.key || '').replace(/[.$#\[\]\/|\s]+/g, '_').slice(0, 120) || '_'; }
   function openPickHelper() {
-    let idx = -1, wl = null;
+    let idx = -1, wl = null, pip = null, noti = false;
     const local = {};
     const isDone = t => !!((room.checks && room.checks[chkKeyOf(t)]) || local[chkKeyOf(t)]);
     const release = () => { try { if (wl) wl.release(); } catch (e) {} wl = null; };
@@ -4155,6 +4155,7 @@ function enterRoom(code, room0) {
         '</div>' +
         '<button class="btn primary big" id="phDone" style="width:100%;min-height:56px;font-size:18px">' + (d ? '담기 취소하기' : '담았어요 ✓ 다음') + '</button>' +
         '<div class="grid2" style="margin-top:10px"><button class="btn big" id="phPrev"' + (idx ? '' : ' disabled') + '>← 이전</button><button class="btn big" id="phNext"' + (idx < list.length - 1 ? '' : ' disabled') + '>다음 →</button></div>' +
+        '<div class="grid2" style="margin-top:10px"><button class="btn tonal" id="phPip">🪟 떠 있는 창</button><button class="btn tonal" id="phNoti">🔔 알림으로 보기</button></div>' +
         '<div class="grid2" style="margin-top:10px">' +
           (shopLink ? '<a class="btn tonal" target="_blank" rel="noopener noreferrer" href="' + esc(shopLink) + '">배달앱 열기 ↗</a>' : '<button class="btn tonal" id="phCopy">📋 목록 복사</button>') +
           '<button class="btn" id="phx">닫기</button></div>' +
@@ -4163,16 +4164,105 @@ function enterRoom(code, room0) {
       );
       $('#phx').onclick = () => { release(); closeModal(); };
       const pc = $('#phCopy'); if (pc) pc.onclick = () => copyText(orderSummaryText(), '주문서를 복사했어요');
+      $('#phPip').onclick = startPip;
+      $('#phNoti').onclick = startNoti;
+      syncOut();
       $('#phPrev').onclick = () => { idx--; render(); };
       $('#phNext').onclick = () => { idx++; render(); };
-      $('#phDone').onclick = async () => {
-        const k = chkKeyOf(t), nd = !d;
-        local[k] = nd;
-        try { await DB.set('rooms/' + code + '/checks/' + k, nd ? true : null); } catch (e) {}
-        if (nd) { const nx = list.findIndex((x, i) => i > idx && !isDone(x)); const any = nx >= 0 ? nx : list.findIndex(x => !isDone(x)); if (any >= 0) idx = any; }
-        render();
-      };
+      $('#phDone').onclick = () => markCur();
     }
+    // 현재 메뉴를 담음/취소 처리 (모달 버튼·떠 있는 창·알림 버튼이 같이 씀)
+    async function markCur() {
+      const { list } = aggregateOrders(); if (!list.length) return;
+      idx = Math.max(0, Math.min(idx < 0 ? 0 : idx, list.length - 1));
+      const t = list[idx], k = chkKeyOf(t), nd = !isDone(t);
+      local[k] = nd;
+      try { await DB.set('rooms/' + code + '/checks/' + k, nd ? true : null); } catch (e) {}
+      if (nd) { const nx = list.findIndex((x, i) => i > idx && !isDone(x)); const any = nx >= 0 ? nx : list.findIndex(x => !isDone(x)); if (any >= 0) idx = any; }
+      refresh();
+    }
+    function stepCur(dv) { const { list } = aggregateOrders(); idx = Math.max(0, Math.min((idx < 0 ? 0 : idx) + dv, list.length - 1)); refresh(); }
+    function refresh() { if ($('#modal .ovl')) render(); else syncOut(); }
+    function curInfo() {
+      const { list } = aggregateOrders();
+      if (!list.length) return { title: '담을 주문이 없어요', body: '', n: 0, all: 0, done: false };
+      if (idx < 0) idx = Math.max(0, list.findIndex(t => !isDone(t)));
+      idx = Math.max(0, Math.min(idx, list.length - 1));
+      const t = list[idx], n = list.filter(isDone).length;
+      return { t, title: t.n + (t.opt ? ' · ' + t.opt : ''), qty: t.q, n, all: list.length, done: isDone(t), body: t.q + '개 · ' + (n + '/' + list.length + ' 담음') };
+    }
+
+    // A) 떠 있는 작은 창 (영상 PIP에 카드를 그려 띄움 — 앱을 바꿔도 위에 남음)
+    function drawPip() {
+      if (!pip) return;
+      const c = pip.cv, g = c.getContext('2d'), i = curInfo(), W = c.width, H = c.height;
+      g.fillStyle = i.done ? '#E5E7EB' : '#FFF6EF'; g.fillRect(0, 0, W, H);
+      g.fillStyle = '#F04E23'; g.fillRect(0, 0, W * (i.all ? i.n / i.all : 0), 8);
+      g.textAlign = 'center'; g.fillStyle = '#1F2328';
+      g.font = '700 34px "Noto Sans KR",sans-serif';
+      let name = i.title; while (g.measureText(name).width > W - 24 && name.length > 4) name = name.slice(0, -2) + '…';
+      g.fillText(name, W / 2, 70);
+      g.fillStyle = i.done ? '#9CA3AF' : '#D93F16'; g.font = '700 96px "Noto Sans KR",sans-serif';
+      g.fillText(i.all ? i.qty + '개' : '-', W / 2, 170);
+      g.fillStyle = '#6B7280'; g.font = '500 22px "Noto Sans KR",sans-serif';
+      g.fillText(i.all ? (i.done ? '담음 ✓ · ' : '') + i.n + ' / ' + i.all + ' 담음 · ▶ 다음 = 담았어요' : '', W / 2, 212);
+    }
+    async function startPip() {
+      if (pip) { toast('이미 떠 있어요'); return; }
+      try {
+        if (!document.pictureInPictureEnabled || !HTMLVideoElement.prototype.requestPictureInPicture) { toast('이 브라우저는 떠 있는 창을 지원하지 않아요. 🔔 알림으로 보기를 써 보세요'); return; }
+        const cv = document.createElement('canvas'); cv.width = 480; cv.height = 240;
+        const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.srcObject = cv.captureStream(5);
+        v.style.cssText = 'position:fixed;left:-9999px;width:2px;height:2px';
+        document.body.appendChild(v);
+        pip = { cv, v, timer: null };
+        drawPip(); await v.play(); await v.requestPictureInPicture();
+        pip.timer = setInterval(drawPip, 800);
+        try {
+          const ms = navigator.mediaSession;
+          ms.setActionHandler('nexttrack', () => markCur());
+          ms.setActionHandler('previoustrack', () => stepCur(-1));
+          ms.setActionHandler('play', () => { v.play(); });
+        } catch (e) {}
+        v.addEventListener('leavepictureinpicture', () => { clearInterval(pip && pip.timer); try { v.srcObject.getTracks().forEach(x => x.stop()); } catch (e) {} v.remove(); pip = null; try { ['nexttrack', 'previoustrack', 'play'].forEach(a => navigator.mediaSession.setActionHandler(a, null)); } catch (e) {} });
+        syncOut();
+        toast('떠 있는 창을 띄웠어요. 배달앱으로 가세요 (창의 ⏭ 버튼 = 담았어요)');
+      } catch (e) {
+        if (pip) { clearInterval(pip.timer); try { pip.v.remove(); } catch (x) {} pip = null; }
+        toast('떠 있는 창을 띄우지 못했어요: ' + (e && e.name || '오류'));
+      }
+    }
+
+    // B) 알림창에 현재 메뉴 표시 (버튼: 담았어요 / 이전)
+    async function showNoti() {
+      if (!noti) return;
+      const i = curInfo();
+      try {
+        const reg = await navigator.serviceWorker.ready;
+        await reg.showNotification('🛒 ' + i.title, { body: i.all ? i.body + (i.done ? ' · 담음 ✓' : '') : '', tag: 'mwo-pick', renotify: false, silent: true, requireInteraction: true,
+          actions: [{ action: 'done', title: i.done ? '담기 취소' : '담았어요 ✓' }, { action: 'prev', title: '← 이전' }] });
+      } catch (e) {}
+    }
+    async function startNoti() {
+      try {
+        if (!('Notification' in window) || !('serviceWorker' in navigator)) { toast('이 브라우저는 알림 표시를 지원하지 않아요'); return; }
+        const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+        if (perm !== 'granted') { toast('알림을 허용해야 쓸 수 있어요'); return; }
+        await navigator.serviceWorker.register('sw.js');
+        await navigator.serviceWorker.ready;
+        if (!window.__pickSwBound) {
+          window.__pickSwBound = true;
+          navigator.serviceWorker.addEventListener('message', ev => {
+            const d = ev.data || {}; if (d.type !== 'mwo-pick' || !window.__pickAct) return;
+            if (d.action === 'done') window.__pickAct.done(); else if (d.action === 'prev') window.__pickAct.prev();
+          });
+        }
+        noti = true; await showNoti();
+        toast('알림창에 표시했어요. 배달앱에서 위로 쓸어내려 확인하세요');
+      } catch (e) { toast('알림을 띄우지 못했어요: ' + (e && e.name || '오류')); }
+    }
+    function syncOut() { drawPip(); if (noti) showNoti(); }
+    window.__pickAct = { done: markCur, prev: () => stepCur(-1) };
     render();
   }
 
